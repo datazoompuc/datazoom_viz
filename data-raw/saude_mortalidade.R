@@ -435,7 +435,13 @@ processar_ano <- function(ano) {
     agregado
 }
 
-agregado <- purrr::map(anos, processar_ano) %>% bind_rows()
+# Cada ano entra com as colunas de texto já como factor: bind_rows() une os
+# níveis, a série inteira (mais de 20 milhões de linhas) ocupa metade da memória
+# e o de-para de municípios abaixo atua nos níveis, não em cada linha.
+agregado <- purrr::map(anos, function(a) {
+    processar_ano(a) %>% mutate(across(c(cod6, cid, sexo, faixa_etaria), factor))
+}) %>%
+    bind_rows()
 total_declaracoes <- sum(agregado$obitos)
 
 ################################################################################
@@ -449,20 +455,28 @@ total_declaracoes <- sum(agregado$obitos)
 #   ^3345: de 1996 a 1998 o SIM codificava o município do Rio de Janeiro (330455)
 #          por região administrativa (334501-334530). Em 1997, Rio + 3345xx somam
 #          50.699 óbitos; em 1999, já sem esses códigos, o Rio sozinho tem 49.979.
-depara_cod6 <- c("^3345" = "330455")
+#   ^53..: o DF tem um único município, Brasília (530010). Qualquer outro código
+#          do DF, menos o de ignorado (530000), é Brasília (mesma regra da base
+#          de nascimentos, onde esses códigos aparecem mais).
+depara_cod6 <- c("^3345" = "330455", "^53(0[1-9]|[1-9])" = "530010")
 
-novo_cod6 <- agregado$cod6
+# O de-para atua nos níveis do factor (um por código distinto, ~5.600), não nas
+# linhas: trocar o nível muda todas as linhas daquele código de uma vez.
+niveis <- levels(agregado$cod6)
+novos  <- niveis
 for (p in names(depara_cod6)) {
-    novo_cod6[grepl(p, novo_cod6)] <- depara_cod6[[p]]
+    novos[grepl(p, novos)] <- depara_cod6[[p]]
 }
 
 # Códigos que continuam fora da tabela do IBGE são erros de digitação na fonte
-# (na carga de nov/2026: 20 códigos, 89 óbitos em 29 anos, ex.: 358007, 990014).
+# (na carga de nov/2026: 17 códigos, 86 óbitos em 29 anos, ex.: 358007, 990014).
 # Viram residência ignorada da UF (ou "000000" se os 2 primeiros dígitos não
 # são UF). Se passarem de 0,01% dos óbitos, o script para: aí é problema real.
-invalido <- !novo_cod6 %in% municipios$cod6
+invalido <- !novos %in% municipios$cod6
 if (any(invalido)) {
-    resumo <- agregado[invalido, ] %>%
+    resumo <- agregado %>%
+        filter(cod6 %in% niveis[invalido]) %>%
+        mutate(cod6 = as.character(cod6)) %>%
         group_by(cod6) %>%
         summarise(obitos = sum(obitos), anos = paste(range(ano), collapse = "-"), .groups = "drop")
     # a lista vai por message(): mensagens de erro do R são cortadas em ~8 mil caracteres
@@ -473,17 +487,17 @@ if (any(invalido)) {
              sum(resumo$obitos), " óbitos (mais de 0,01%). Acrescente um de-para em ",
              "`depara_cod6`.", call. = FALSE)
     }
-    uf2 <- substr(novo_cod6[invalido], 1, 2)
-    novo_cod6[invalido] <- ifelse(uf2 %in% names(ufs), paste0(uf2, "0000"), "000000")
+    uf2 <- substr(novos[invalido], 1, 2)
+    novos[invalido] <- ifelse(uf2 %in% names(ufs), paste0(uf2, "0000"), "000000")
     rm(resumo, uf2)
 }
 
-# As linhas dos códigos de destino (trocadas ou não) são somadas de novo, porque
-# podem repetir a chave; o resto da base fica como está.
-trocado <- novo_cod6 != agregado$cod6
-if (any(trocado)) {
-    agregado$cod6 <- novo_cod6
-    destino <- agregado$cod6 %in% unique(novo_cod6[trocado])
+# Níveis repetidos se fundem; as linhas dos códigos de destino são somadas de
+# novo, porque podem repetir a chave. O resto da base fica como está.
+destinos <- unique(novos[novos != niveis])
+if (length(destinos) > 0) {
+    levels(agregado$cod6) <- novos
+    destino <- agregado$cod6 %in% destinos
     agregado <- bind_rows(
         agregado[!destino, ],
         agregado[destino, ] %>%
@@ -492,11 +506,11 @@ if (any(trocado)) {
     )
     rm(destino)
 }
-rm(novo_cod6, invalido, trocado); invisible(gc())
-stopifnot(all(agregado$cod6 %in% municipios$cod6))
+rm(niveis, novos, invalido, destinos); invisible(gc())
+stopifnot(all(levels(agregado$cod6) %in% municipios$cod6))
 
 # --- CID-10 ---------------------------------------------------------------------
-cids <- rotular_cids(sort(unique(agregado$cid)))
+cids <- rotular_cids(sort(levels(agregado$cid)))
 sem_rotulo <- cids %>% filter(if_any(c(cid_pt, cid3_pt, bloco, capitulo), is.na))
 if (nrow(sem_rotulo) > 0) {
     stop("Códigos CID sem rótulo, bloco ou capítulo (acrescente em `cid_extras`): ",

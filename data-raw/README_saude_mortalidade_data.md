@@ -21,7 +21,7 @@ source("data-raw/saude_mortalidade.R")
   - a chave tem duplicata, ou sobra NA em alguma coluna;
   - falta um ano do manifest, ou algum ano não tem as 27 UFs;
   - a base nova perde anos que a salva tinha (desligue com `forcar_atualizacao <- TRUE`).
-- **Tempo e memória.** Cada ano baixa o arquivo nacional do SIM (cerca de 125 MB em 2022). A carga de nov/2026 levou 17 minutos de processamento, fora o download, com pico de 4,5 GB de memória. Cada ano agregado fica num cache em `tempdir()`: se o FTP cair, rodar de novo na mesma sessão retoma de onde parou. O FTP do DATASUS derruba conexões com frequência; o script tenta cada arquivo 4 vezes.
+- **Tempo e memória.** Cada ano baixa o arquivo nacional do SIM (cerca de 125 MB em 2022). A carga de nov/2026 levou 17 minutos de processamento, fora o download, com pico de 4,4 GB de memória. Cada ano agregado fica num cache em `tempdir()`: se o FTP cair, rodar de novo na mesma sessão retoma de onde parou. O FTP do DATASUS derruba conexões com frequência; o script tenta cada arquivo 4 vezes.
 - **Requisitos.** O `datazoom.saude` (`remotes::install_github("datazoompuc/datazoom.saude")`), o `datazoom.amazonia` (para a marca de Amazônia Legal) e internet (FTP do DATASUS e API de localidades do IBGE). A tabela CID-10 do DATASUS fica em `global/CID10CSV.zip`, porque o servidor dela cai com frequência.
 
 ## Arquivos gerados
@@ -56,12 +56,12 @@ source("data-raw/saude_mortalidade.R")
 - **Infantil, materna e externa saem da própria base:** infantil por `faixa_etaria == "<1"`, materna pelo grupo `materna` e externa pelo capítulo XX. O script compara esses totais do último ano com os arquivos DOINF, DOMAT e DOEXT do DATASUS e avisa se a diferença passar de 5%. Em 2024 os três batem exatamente: 30.020, 1.326 e 159.534.
 - **Morte materna.** O grupo `materna` exclui O96-O97 (morte materna tardia, depois de 42 dias), como o DOMAT. O capítulo XV inteiro inclui esses códigos: em 2024 são 1.584 óbitos no capítulo, contra 1.326 no grupo.
 - **Idade em minutos.** No campo IDADE do SIM, a unidade 0 quer dizer minutos (valores como 001, 010, 030). O dicionário do `datazoom.saude` diz "idade ignorada", o que tirava cerca de 2.500 óbitos por ano dos menores de 1 ano. Idade ignorada é a unidade 9 ou o campo vazio: 1,1% dos óbitos em 1996 e 0,1% em 2024.
-- **Códigos de município antigos ou inválidos.** De 1996 a 1998, o SIM codificava o município do Rio de Janeiro por região administrativa (334501-334530); o script converte para o Rio (330455). Em 1997, Rio + 3345xx somam 50.699 óbitos; em 1999, já sem esses códigos, o Rio sozinho tem 49.979. Outros 20 códigos que não existem no IBGE (89 óbitos em 29 anos, ex.: 358007, 990014) viram residência ignorada da UF. O script lista todos a cada carga e para se passarem de 0,01% dos óbitos.
+- **Códigos de município antigos ou inválidos.** De 1996 a 1998, o SIM codificava o município do Rio de Janeiro por região administrativa (334501-334530); o script converte para o Rio (330455). Em 1997, Rio + 3345xx somam 50.699 óbitos; em 1999, já sem esses códigos, o Rio sozinho tem 49.979. No DF, que tem um único município, qualquer código diferente de `530000` (ignorado) vira Brasília (530010); na mortalidade isso move 3 óbitos (2003 e 2007). Outros 17 códigos que não existem no IBGE (86 óbitos em 29 anos, ex.: 358007, 990014) viram residência ignorada da UF. O script lista todos a cada carga e para se passarem de 0,01% dos óbitos.
 - **Sem linhas de zero.** Ausência vale zero: quem monta tabela larga preenche com zero.
 - **Rótulos da CID-10.** A tabela é do DATASUS, versão 2008. Códigos criados depois (C86, U07-U10) estão em `cid_extras` no script. As 30 subcategorias que não estão na tabela (ex.: I489, N184, R572) recebem o rótulo da categoria, seguido do código.
 - **Tamanho (carga de nov/2026).**
-  - 21.312.374 linhas, 35.242.699 óbitos, 1996-2024.
-  - 8.793 códigos CID e 5.598 códigos de município (incluindo os de residência ignorada). 147.782 óbitos têm residência ignorada.
+  - 21.312.372 linhas, 35.242.699 óbitos, 1996-2024.
+  - 8.793 códigos CID e 5.598 códigos de município (incluindo os de residência ignorada). 147.779 óbitos têm residência ignorada.
   - O `.rds` tem 75 MB e carrega em 4 segundos; em memória, a base ocupa 1,5 GB.
   - Só a Amazônia Legal: 2.229.262 linhas.
 - **Último ano.** Os anos no FTP são finais, mas o DATASUS pode revisar o mais recente.
