@@ -70,7 +70,7 @@ source("data-raw/saude_mortalidade.R")
 
 - **Rótulos em inglês de `cid`, `cid3` e `bloco`.** Não há tabela oficial da CID-10 em inglês com download aberto (a da OMS exige cadastro). Só o capítulo tem rótulo EN.
 - **Arquivos antigos.** `dz_munic_saude.rds` e seus dicionários (lidos por `app_bubble_dz_munic_saude` e pela versão `_en`) e `saude_mortalidade.rds` e seus dicionários (lidos por `app_map_saude_mortalidade`) continuam em `data/`. Remover quando esses apps migrarem para a base nova. O `saude_municipality.rds` (`app_ts_saude_municipality`) vem de outra fonte e não é substituído por esta base.
-- **Dois bugs no `datazoom.saude`** (o script evita os dois lendo os microdados):
+- **Dois bugs no `datazoom.saude`**, corrigidos em [datazoom.saude#98](https://github.com/datazoompuc/datazoom.saude/pull/98). O script evita os dois lendo os microdados (`raw_data = TRUE`); depois do merge, pode passar a usar a limpeza do pacote:
   - com `raw_data = FALSE`, o `load_mortality()` transforma causas de 3 caracteres em códigos que não existem (`R99` → `R099`, `C61` → `C061`);
   - o dicionário trata a unidade 0 da IDADE como "ignorada", quando ela significa minutos.
 - **Limite do GitHub.** O `.rds` tem 75 MB, e o limite por arquivo é 100 MB. Com mais 4 a 5 anos de série ele chega lá; aí será preciso faixas etárias mais largas (`limites_faixa`) ou dividir o arquivo.
