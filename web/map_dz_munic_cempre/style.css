@@ -712,8 +712,23 @@ html, body {
 .embed .plot_name,
 .embed .plot_desc,
 .embed .menucol > hr,
-.embed .menucol-logo,
 .embed .lang-toggle-corner { display: none; }
+
+/*
+   A logo FICA, menor. Mesma decisão e mesmas medidas do app de COMEX, onde o
+   Bergallo reportou a falta dela (amazonia#20): a página hospedeira tem logo
+   na nav bar e no rodapé, mas quem olha o app embutido olha para dentro do
+   quadro, e ali não havia nada dizendo de quem é.
+
+   Menor porque a barra lateral rola quando não cabe e a logo é a última coisa
+   dela, logo a primeira a cair fora. Em 64px ela some justamente nas alturas
+   de quadro que a página usa hoje.
+
+   Aqui a logo também é o que ancora a barra (margin-top: auto), diferente do
+   COMEX, onde quem ancora é a linha de fonte. Mantê-la visível devolve a
+   âncora, em vez de depender de o resto da barra se arranjar.
+*/
+.embed .menucol-logo { height: 30px; padding-top: 8px; }
 
 /* Sem a monoespaçada, o título em caixa-alta com espaçamento negativo fica
    estranho. Em Inter funciona melhor como subtítulo da página. */
