@@ -71,6 +71,41 @@ html, body {
  * É também o que impede a barra de terminar em gradiente vazio no modo
  * embutido, onde o logo sai de cena porque a página de fora já tem um.
  */
+/*
+   Botão de tela cheia, no mesmo canto do seletor de idioma — que embutido está
+   escondido, então o canto está livre e o botão não custa altura. Isso importa:
+   na primeira versão ele ficava no fim da barra lateral e empurrava a fonte e a
+   logo para fora em tela de notebook, que é justamente onde ele serve.
+
+   Escondido quando o app está sozinho: aí ele já ocupa a janela.
+*/
+.fullscreen-corner { display: none; }
+
+.embed .fullscreen-corner {
+  position: absolute;
+  top: 16px;
+  right: 20px;
+  z-index: 20;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: #fff;
+  border: 1px solid var(--border);
+  color: var(--ink);
+  padding: 7px 14px;
+  border-radius: 999px;
+  box-shadow: 0 2px 10px var(--shadow);
+  font-size: 0.82rem;
+  font-weight: 600;
+  font-family: var(--font-ui);
+  cursor: pointer;
+}
+.embed .fullscreen-corner svg { display: block; }
+.embed .fullscreen-corner:hover { background: #f6f2ea; }
+.embed .fullscreen-corner:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+
+.menucol-fonte { margin-top: 14px; }
+
 .menucol-fonte {
   margin: auto 0 0;
   padding-top: 24px;
@@ -1028,14 +1063,10 @@ html, body {
      logo de 64px    680px
 
    Com a de 64px, em 600px de quadro a barra corta 34px e a logo não aparece:
-   paga-se a altura e não se ganha a logo. Em 30px ela aparece, e o quadro na
-   página hoje tem 440px visíveis num MacBook Air, então cada pixel conta.
-   Ver a issue amazonia#20.
+   paga-se a altura e não se ganha a logo. Ver a issue amazonia#20.
 */
 .embed .menucol-logo { height: 30px; padding-top: 8px; }
 .embed .menucol-fonte { padding-top: 14px; }
 
-/* O padding à direita existia para o título não passar por baixo do seletor
-   de idioma. Sem ele, é espaço morto. */
-.embed .plot-title,
-.embed .plot-subtitle { padding-right: 0; }
+/* O padding à direita continua: o canto que o seletor de idioma deixou passou
+   a ser do botão de tela cheia, e o título não pode passar por baixo dele. */

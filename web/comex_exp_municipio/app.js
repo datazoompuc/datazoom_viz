@@ -81,6 +81,8 @@
       label_log_scale: "Escala logarítmica",
       label_index_first: "Indexado ao ano inicial (=100)",
       label_fonte: "Fonte: ",
+        btn_fullscreen: "Tela cheia",
+        btn_fullscreen_sair: "Sair da tela cheia",
       explore_log_index_hint: "Não é possível combinar escala logarítmica com indexação — desmarque uma para usar a outra",
       explore_no_base: "sem exportação em {year}",
       title_composition_muni: "Composição das exportações — {municipio}",
@@ -246,6 +248,8 @@
       label_log_scale: "Log scale",
       label_index_first: "Indexed to first year (=100)",
       label_fonte: "Source: ",
+        btn_fullscreen: "Full screen",
+        btn_fullscreen_sair: "Exit full screen",
       explore_log_index_hint: "Log scale can't be combined with indexing — uncheck one to use the other",
       explore_no_base: "no exports in {year}",
       title_composition_muni: "Export composition — {municipio}",
@@ -1843,6 +1847,29 @@
       jumpToYear(yearFromPointerEvent(e));
     });
 
+    // Tela cheia. A página reserva ao iframe o que sobra da janela depois do
+    // cabeçalho dela, e em notebook isso é pouco: ~440px num MacBook Air, de
+    // que o painel precisa de 560px. Daqui o app pede a janela inteira.
+    //
+    // requestFullscreen é assíncrono e recusa se o iframe não tiver
+    // allowfullscreen, ou se a chamada não vier de um clique. Por isso o
+    // catch: falhar calado é melhor que estourar no console de quem embutiu.
+    const btnFs = document.getElementById("btn-fullscreen");
+    btnFs.addEventListener("click", () => {
+      if (document.fullscreenElement) {
+        document.exitFullscreen().catch(() => {});
+      } else {
+        document.documentElement.requestFullscreen().catch(() => {});
+      }
+    });
+    // O rótulo segue o estado real, não o clique: dá para sair da tela cheia
+    // pelo Esc, sem passar por este botão.
+    document.addEventListener("fullscreenchange", () => {
+      const t = I18N[state.lang];
+      document.getElementById("btn-fullscreen-label").textContent =
+        document.fullscreenElement ? t.btn_fullscreen_sair : t.btn_fullscreen;
+    });
+
     document.getElementById("medida-valor").addEventListener("click", () => setMedida("valor"));
     document.getElementById("medida-kg").addEventListener("click", () => setMedida("kg"));
     aplicarMedida();
@@ -2535,6 +2562,8 @@
     document.getElementById("label_log_scale").textContent = t.label_log_scale;
     document.getElementById("label_index_first").textContent = t.label_index_first;
     document.getElementById("label_fonte").textContent = t.label_fonte;
+    document.getElementById("btn-fullscreen-label").textContent =
+      document.fullscreenElement ? t.btn_fullscreen_sair : t.btn_fullscreen;
     // O período sai do dicionário, não de uma constante: quando a base
     // ganhar um ano novo o rodapé acompanha sem ninguém editar nada aqui.
     document.getElementById("label_fonte_periodo").textContent =
