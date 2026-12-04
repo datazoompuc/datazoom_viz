@@ -11,28 +11,51 @@
   --sidebar-b: #2c5f64;
   --bar: #d9622b;
   --bar-soft: #f7e3d6;
+  --surface: #fff;
 }
 
+/* O `background` nao e decorativo: html, body, .apppanel e .plotcol eram
+   todos transparentes, e a pagina so parecia branca porque o navegador pinta
+   o canvas de branco por padrao. Em tela cheia esse padrao nao vale: o
+   ::backdrop do elemento em tela cheia e PRETO, e aparecia atraves de todas
+   as camadas transparentes. O titulo, que e #221d17, ficava preto no preto.
+   Relatado pelo Bergallo no Slack em 01/12/2026. */
 html, body {
   margin: 0;
   height: 100%;
   font-family: var(--font-ui);
   font-size: 1rem;
   color: var(--ink);
+  background: var(--surface);
 }
+
+/* Cinto e suspensorio: mesmo com o html pintado, deixar o backdrop explicito
+   tira a duvida em qualquer navegador. */
+:root:fullscreen { background: var(--surface); }
+::backdrop { background: var(--surface); }
 
 .apppanel {
   display: flex;
   height: 100vh;
 }
 
-/* Language toggle in the upper-right corner of the content column — same
-   convention as the map app, kept separate from the sidebar's controls. */
-.lang-toggle-corner {
+/* Os dois botoes de canto (idioma e tela cheia) numa linha so.
+   Antes cada um era `position: absolute` no mesmo ponto, o que funcionava
+   enquanto nunca apareciam juntos. Em tela cheia aparecem, e ficariam um por
+   cima do outro. */
+.plotcol-cantos {
   position: absolute;
   top: 16px;
   right: 20px;
   z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Language toggle in the upper-right corner of the content column — same
+   convention as the map app, kept separate from the sidebar's controls. */
+.lang-toggle-corner {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -82,10 +105,6 @@ html, body {
 .fullscreen-corner { display: none; }
 
 .embed .fullscreen-corner {
-  position: absolute;
-  top: 16px;
-  right: 20px;
-  z-index: 20;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -1048,6 +1067,29 @@ html, body {
 .embed .plot_desc,
 .embed .menucol > hr,
 .embed .lang-toggle-corner { display: none; }
+
+/* Menos a tela cheia, onde ele volta.
+   O raciocinio de esconder o seletor de idioma embutido e que quem manda ali
+   e a nav bar da pagina, que troca a pagina inteira. So que em tela cheia a
+   pagina sai de vista e leva a nav bar junto: nao sobra jeito nenhum de trocar
+   de idioma. Pedido pelo Bergallo no Slack em 01/12/2026.
+   A classe `embed` e o elemento em tela cheia sao os dois o <html>, dai o
+   seletor comecar em :root. */
+:root.embed:fullscreen .lang-toggle-corner { display: inline-flex; }
+
+/* Com os DOIS botoes o canto fica largo demais para o `padding-right: 140px`
+   que o titulo reserva: o texto passava por baixo deles. Em vez de um numero
+   maior, que quebraria de novo com um rotulo mais longo em outro idioma, em
+   tela cheia o canto sai do posicionamento absoluto e vira uma linha propria,
+   alinhada a direita acima do titulo. Altura sobra ali, que e justamente o que
+   nao sobra no modo embutido normal. */
+:root.embed:fullscreen .plotcol-cantos {
+  position: static;
+  align-self: flex-end;
+  margin-bottom: 10px;
+}
+:root.embed:fullscreen .plot-title,
+:root.embed:fullscreen .plot-subtitle { padding-right: 0; }
 
 /*
    A logo FICA no modo embutido, menor. Ela estava escondida porque a página
