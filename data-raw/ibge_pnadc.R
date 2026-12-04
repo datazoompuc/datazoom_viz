@@ -54,9 +54,20 @@ library(datazoom.social)  # instalar do GitHub se não estiver atualizado com de
 #  Sempre baixe TODOS os trimestres disponíveis (não só o novo),
 #  pois o deflator é revisado retroativamente a cada divulgação.
 
-source_path <- "F:/PNADC/load_pnadc DZ"  
+source_path <- Sys.getenv("PNADC_SOURCE", "F:/PNADC/load_pnadc DZ")
+# pasta de saida (no Actions vem de PNADC_OUT; manualmente continua "data")
+out_dir <- Sys.getenv("PNADC_OUT", "data")
 
-load_pnadc(save_to = source_path, 2012:2026, raw_data = FALSE, panel = "none")
+# No Actions, cada job baixa os trimestres de UM ano (PNADC_ANO e PNADC_TRIS, ex. "1,2,3"),
+# um trimestre por vez para caber na memoria. Manualmente continua baixando tudo.
+if (nzchar(Sys.getenv("PNADC_ANO"))) {
+    for (tri in as.integer(strsplit(Sys.getenv("PNADC_TRIS"), ",")[[1]])) {
+        load_pnadc(save_to = source_path, as.integer(Sys.getenv("PNADC_ANO")),
+                   quarters = tri, raw_data = FALSE, panel = "none")
+    }
+} else {
+    load_pnadc(save_to = source_path, 2012:2026, raw_data = FALSE, panel = "none")
+}
 
 # Lê a lista de arquivos baixados
 files <- list.files(source_path, pattern = "*.rds", full.names = TRUE)
@@ -370,7 +381,7 @@ dat %<>% mutate(across(where(is.character), enc2utf8))
 
 # saving data file
 
-readr::write_rds(dat, "data/ibge_pnadc_taxas.rds", compress = "gz")
+readr::write_rds(dat, file.path(out_dir, "ibge_pnadc_taxas.rds"), compress = "gz")
 
 ############################
 ## Dictionary -- Trabalho ##
@@ -421,7 +432,7 @@ temp_param_table <- temp_param_table %>%
         )
     )
 
-write.csv(temp_param_table, file = "data/ibge_pnadc_taxas_dic.csv", fileEncoding = "UTF-8")
+write.csv(temp_param_table, file = file.path(out_dir, "ibge_pnadc_taxas_dic.csv"), fileEncoding = "UTF-8")
 
 
 # ── SEÇÃO 3 — DATASETS CNAE / COD / ATIVIDADES ───────────────────────────────
@@ -677,8 +688,6 @@ dat <- dat %>%
     mutate(Mes = 3*Trimestre - 2) %>%
     mutate(time = lubridate::make_date(Ano, Mes))
 
-readr::write_rds(dat, "data/ibge_pnadc_atividades_ocupacoes.rds", compress = "gz")
-
 # separando a base combinada em duas: atividades (CNAE) e ocupações (COD)
 # a linha "All" (total) fica nas duas
 dat_atividades <- dat %>%
@@ -689,6 +698,6 @@ dat_ocupacoes <- dat %>%
     filter(id %in% c("All", "COD")) %>%
     select(-cnae_2dig)
 
-readr::write_rds(dat_atividades, "data/ibge_pnadc_atividades.rds", compress = "gz")
-readr::write_rds(dat_ocupacoes, "data/ibge_pnadc_ocupacoes.rds", compress = "gz")
+readr::write_rds(dat_atividades, file.path(out_dir, "ibge_pnadc_atividades.rds"), compress = "gz")
+readr::write_rds(dat_ocupacoes, file.path(out_dir, "ibge_pnadc_ocupacoes.rds"), compress = "gz")
 

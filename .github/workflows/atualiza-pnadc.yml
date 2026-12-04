@@ -1,0 +1,145 @@
+name: Atualiza PNADC
+
+# Regera as bases da PNADC (taxas, atividades e ocupacoes) a partir do IBGE.
+# O trabalho e dividido: 1 job por ano (rodam em paralelo), e um job final junta tudo.
+# Motivo: o runner do GitHub tem pouco disco e memoria, e o deflator do IBGE
+# e revisado retroativamente, entao TODOS os trimestres precisam ser baixados de novo.
+
+on:
+  # TEMPORARIO (so para testar na branch; apagar antes de mergear): roda sozinho
+  # com o ano 2024 quando este arquivo muda na branch pnadc-bases-separadas.
+  push:
+    branches: [pnadc-bases-separadas]
+    paths: ['.github/workflows/atualiza-pnadc.yml']
+  workflow_dispatch:
+    inputs:
+      anos:
+        description: 'Anos a processar, separados por espaco (ex.: 2024). Em branco = 2012 ate hoje. Use so para teste.'
+        required: false
+        default: ''
+      abrir_pr:
+        description: 'Abrir PR com as bases novas (so funciona com "anos" em branco)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  matriz:
+    name: Lista de anos e trimestres
+    runs-on: ubuntu-latest
+    outputs:
+      matriz: ${{ steps.lista.outputs.matriz }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: r-lib/actions/setup-r@v2
+
+      - name: Instalar httr
+        run: Rscript -e "install.packages('httr', repos = 'https://cloud.r-project.org')"
+
+      - name: Montar a lista
+        id: lista
+        env:
+          PNADC_ANOS: ${{ inputs.anos || (github.event_name == 'push' && '2024' || '') }}
+        run: Rscript scripts/pnadc_matriz.R
+
+  processa:
+    name: PNADC ${{ matrix.ano }}
+    needs: matriz
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      max-parallel: 4   # poucos downloads ao mesmo tempo, para nao sobrecarregar o FTP do IBGE
+      matrix: ${{ fromJSON(needs.matriz.outputs.matriz) }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: r-lib/actions/setup-r@v2
+
+      - name: Dependencias do sistema
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential libssl-dev libcurl4-openssl-dev libxml2-dev \
+            libfontconfig1-dev libharfbuzz-dev libfribidi-dev libfreetype6-dev libpng-dev libtiff5-dev libjpeg-dev
+
+      - name: Cache dos pacotes R
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.R_LIBS_USER }}
+          key: r-pnadc-${{ runner.os }}-v1
+
+      - name: Instalar pacotes R
+        run: |
+          Rscript -e "install.packages(c('tidyverse','haven','zoo','magrittr','remotes'), repos = 'https://cloud.r-project.org')"
+          Rscript -e "remotes::install_github('datazoompuc/datazoom.social', upgrade = 'never')"
+
+      - name: Baixar e processar o ano ${{ matrix.ano }}
+        env:
+          PNADC_ANO: ${{ matrix.ano }}
+          PNADC_TRIS: ${{ matrix.tris }}
+          PNADC_SOURCE: ${{ runner.temp }}/pnadc_raw
+          PNADC_OUT: ${{ runner.temp }}/pnadc_out
+        run: |
+          mkdir -p "$PNADC_SOURCE" "$PNADC_OUT"
+          Rscript data-raw/ibge_pnadc.R
+
+      - name: Guardar o resultado do ano
+        uses: actions/upload-artifact@v4
+        with:
+          name: pnadc-${{ matrix.ano }}
+          path: ${{ runner.temp }}/pnadc_out
+          if-no-files-found: error
+          retention-days: 7
+
+  junta:
+    name: Juntar os anos
+    needs: processa
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: r-lib/actions/setup-r@v2
+
+      - name: Instalar pacotes R
+        run: Rscript -e "install.packages(c('dplyr','purrr','readr'), repos = 'https://cloud.r-project.org')"
+
+      - name: Baixar os resultados de cada ano
+        uses: actions/download-artifact@v4
+        with:
+          pattern: pnadc-*
+          path: resultados
+
+      - name: Juntar e gravar as 3 bases
+        run: Rscript scripts/pnadc_combina.R resultados data
+
+      - name: Guardar as bases finais (para conferir)
+        uses: actions/upload-artifact@v4
+        with:
+          name: pnadc-bases-finais
+          path: |
+            data/ibge_pnadc_taxas.rds
+            data/ibge_pnadc_atividades.rds
+            data/ibge_pnadc_ocupacoes.rds
+            data/ibge_pnadc_taxas_dic.csv
+          retention-days: 14
+
+      - name: Abrir PR com as bases novas
+        if: ${{ inputs.abrir_pr && inputs.anos == '' }}
+        uses: peter-evans/create-pull-request@v7
+        with:
+          branch: pnadc/atualizacao-automatica
+          commit-message: "atualiza as bases da PNADC (automatico)"
+          title: "Atualização automática das bases da PNADC"
+          body: |
+            Bases da PNADC regeradas pelo workflow "Atualiza PNADC" (todos os trimestres, com o deflator atual do IBGE).
+
+            Arquivos: `ibge_pnadc_taxas.rds`, `ibge_pnadc_atividades.rds`, `ibge_pnadc_ocupacoes.rds` e o dicionário de taxas.
+          add-paths: |
+            data/ibge_pnadc_taxas.rds
+            data/ibge_pnadc_atividades.rds
+            data/ibge_pnadc_ocupacoes.rds
+            data/ibge_pnadc_taxas_dic.csv
