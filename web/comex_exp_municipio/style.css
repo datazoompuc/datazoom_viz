@@ -211,6 +211,15 @@ html, body {
   cursor: pointer;
   font-family: var(--font-ui);
 }
+/* Botao de medida que nao vale na tela atual (ver medidaRelativaVale no
+   app.js). Desabilitado e opaco, com o motivo no title e repetido no aviso
+   embaixo dos botoes: some seria pior, porque a pessoa procuraria o que viu
+   na tela anterior. */
+.view-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 .view-btn.active {
   background: rgba(0, 0, 0, 0.2);
   color: #fff;
