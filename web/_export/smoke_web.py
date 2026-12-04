@@ -101,17 +101,47 @@ SONDA_COMEX = """() => {
   // Conta as duas famílias: Composição, Explorar, Tendências e Mapa desenham
   // em SVG, enquanto Ranking e Variação montam linhas de HTML. Uma sonda só de
   // SVG dava falha falsa nessas duas.
+  //
+  // `getClientRects().length` descarta o que está em display:none. Sem esse
+  // filtro a contagem incluía a moldura dos painéis ESCONDIDOS das outras
+  // vistas — a Variação sozinha tem 8 elementos com classe `change-*` no
+  // HTML estático — e um Ranking totalmente vazio passava no piso de 3
+  // marcas sem ter desenhado nada. Era a própria falha que a lição 2 do
+  // cabeçalho deste arquivo manda evitar.
+  const visivel = (e) => e.getClientRects().length > 0;
   const svg = [...w.querySelectorAll('svg path, svg rect, svg circle')]
-    .filter(e => (e.getAttribute('d') || '').length > 40 || e.tagName !== 'path').length;
-  const html = w.querySelectorAll('[class*=rank-], [class*=change-], [class*=bar]').length;
+    .filter(e => (e.getAttribute('d') || '').length > 40 || e.tagName !== 'path')
+    .filter(visivel).length;
+  const html = [...w.querySelectorAll('[class*=rank-], [class*=change-], [class*=bar]')]
+    .filter(visivel).length;
   const eixo = [...w.querySelectorAll('svg text')]
     .map(e => ({ t: e.textContent.trim(), y: parseFloat(e.getAttribute('y') || '1e9') }))
     .filter(o => /US\\$|kg|\\bt\\b/.test(o.t))
     .sort((a, b) => a.y - b.y);
+  // O Ranking monta linhas de HTML e não tem eixo em SVG, então `topo` fica
+  // null e a comparação de assinatura seria pulada justo na vista onde o
+  // filtro de país entra. A assinatura dela é o primeiro colocado (nome e
+  // valor) mais o total ao lado do título: dois rótulos que mudam quando o
+  // filtro chega aos dados e não mudam quando ele só entra na URL.
+  //
+  // O seletor é preso a #ranking-rows de propósito. A Variação também monta
+  // .rank-row, e dar assinatura a ela aqui seria mexer numa vista que este
+  // commit não toca.
+  const primeira = document.querySelector('#ranking-rows .rank-row');
+  const totalEl = document.getElementById('region-total-label');
+  // Ranking legitimamente vazio: a combinação de filtros não existe naquele
+  // ano (ver mostrarRankingVazio no app.js). Não é "nada desenhado" — é o
+  // app dizendo, com todas as letras, que não há o que mostrar.
+  const vazio = !!document.querySelector('#ranking-rows .rank-vazio');
   return {
     marcas: svg + html,
     topo: eixo.length ? eixo[0].t : null,
+    vazio: vazio,
+    ranking: primeira
+      ? primeira.textContent.trim() + ' | ' + (totalEl ? totalEl.textContent.trim() : '')
+      : (vazio ? 'ranking vazio' : null),
     carregando: /Carregando|Loading/.test(w.textContent),
+    titulo: (document.getElementById('plot-title') || {}).textContent || '',
     efetiva: location.search,
   };
 }"""
@@ -147,6 +177,36 @@ def casos_comex():
         c.append((f"Variacao/{orient}",
                   f"view=change&changeorientation={orient}&yeara=2000&yearb=2020"))
     c.append(("Mapa", "view=map"))
+
+    # Filtro de país do Ranking (issue #270), o cruzamento município x SH2 x
+    # país. Grupo único de propósito: aqui a assinatura tem que diferir ENTRE
+    # os casos, não só entre as duas medidas, e é o único jeito de provar que
+    # `rankpais` chegou aos dados. params_ignorados pega o parâmetro que o app
+    # descartou; não pega o parâmetro inerte, que entra na URL e não filtra
+    # nada.
+    #
+    # Sem `rankcategory` explícito: o app preenche com a primeira categoria do
+    # nível, e um valor acentuado na query não voltaria igual na comparação de
+    # params_ignorados.
+    cruz = [
+        ("municipio/sem pais", "rankorientation=municipio"),
+        ("municipio/China", "rankorientation=municipio&rankpais=China"),
+        ("municipio/EUA", "rankorientation=municipio&rankpais=Estados+Unidos"),
+        # Peru, não China: em 2015 a primeira categoria SH2 em ordem alfabética
+        # (açúcares, que é a que o app escolhe sozinho) tem dado para o Peru e
+        # nenhum para a China. Um caso que renderiza vazio não prova que a
+        # consulta funcionou — prova só que não quebrou.
+        ("municipio/Peru/sh2", "rankorientation=municipio&rankagglevel=sh2&rankpais=Peru"),
+        # E um caso que é vazio DE PROPÓSITO, para o estado de vazio ter cobertura:
+        # açúcares para a China, em 2015, não existe.
+        ("municipio/China/sh2 (vazio)", "rankorientation=municipio&rankagglevel=sh2&rankpais=China"),
+        ("municipio/China/PA", "rankorientation=municipio&rankpais=China&state=PA"),
+        ("produto/sem pais", "rankorientation=produto"),
+        ("produto/China", "rankorientation=produto&rankpais=China"),
+        ("produto/China/PA", "rankorientation=produto&rankpais=China&state=PA"),
+        ("produto/China/Parauapebas",
+         "rankorientation=produto&rankpais=China&rankscope=Parauapebas+-+PA"),
+    ]
     # Modo embutido, que a página do site usa. Esconde marca, logo e seletor de
     # idioma, então o risco é esconder demais e sobrar um app sem gráfico.
     c.append(("Ranking embutido", "view=ranking&embed=1"))
@@ -154,9 +214,49 @@ def casos_comex():
     # Cada caso roda nas duas medidas, agrupado para a comparação de assinatura:
     # dólar e quilo não podem produzir o mesmo eixo. Se produzirem, a troca de
     # medida chegou no rótulo e não nos dados.
-    return [{"nome": f"{nome} [{m}]", "grupo": nome,
-             "query": f"lang=pt&year=2015&medida={m}&{q}"}
-            for nome, q in c for m in ["valor", "kg"]]
+    casos = [{"nome": f"{nome} [{m}]", "grupo": nome,
+              "query": f"lang=pt&year=2015&medida={m}&{q}"}
+             for nome, q in c for m in ["valor", "kg"]]
+    casos += [{"nome": f"Ranking x pais/{nome} [{m}]", "grupo": "Ranking x pais",
+               "query": f"lang=pt&year=2015&medida={m}&view=ranking&{q}"}
+              for nome, q in cruz for m in ["valor", "kg"]]
+
+    # Regressão: SH4 e filtro de país não coexistem, e os dois controles se
+    # desabilitam um ao outro. Só que desabilitar impede CRIAR a combinação,
+    # não CHEGAR nela. Escolher SH4 em Municípios (campo de país desabilitado),
+    # trocar para Produtos (onde o nível é outro e o campo libera), escolher um
+    # país e voltar deixava as duas coisas ligadas: o app ranqueava o total
+    # exportado para o país enquanto o título anunciava o produto SH4.
+    #
+    # Nenhuma URL descreve esse estado — a leitura da URL nunca o produz —
+    # então este caso é todo no caminho, e foi por isso que ele precisou dos
+    # `passos`.
+    casos.append({
+        "nome": "Ranking x pais/SH4 + pais por troca de orientacao",
+        "query": "lang=pt&year=2015&medida=valor&view=ranking&rankagglevel=sh4&rankproduct=2201",
+        "passos": [("clique", "#ranking-orientation-produto"),
+                   ("escolhe", "#ranking-pais-select", "China"),
+                   ("clique", "#ranking-orientation-municipio")],
+        "nao_no_titulo": "China",
+    })
+    # Regressão: um `rankpais` que não existe. O valor sobrevive ao initState
+    # de propósito (o dicionário de países ainda não chegou para validar), e a
+    # tela só sai do "Carregando" se o render for reagendado depois que o
+    # dicionário derruba o filtro. Já travou para sempre aqui, sem erro de JS e
+    # sem botão de tentar de novo, então a sonda pega pelo campo `carregando`.
+    #
+    # Caixa errada basta: os nomes vêm do `pais_pt` e a comparação é literal.
+    for nome, pais in [("inexistente", "Narnia"), ("caixa errada", "china")]:
+        casos.append({
+            "nome": f"Ranking x pais/pais {nome}",
+            "query": f"lang=pt&year=2015&medida=valor&view=ranking&rankpais={pais}",
+            # O app DESCARTA o país (é esse o comportamento certo), então a URL
+            # final não traz o que a query pediu. Não é parâmetro ignorado por
+            # descuido, é validação.
+            "normaliza_extra": {"rankpais"},
+        })
+
+    return casos
 
 
 def verifica_comex(r):
@@ -268,7 +368,10 @@ APPS = {
         "sonda": SONDA_COMEX,
         "casos": casos_comex,
         "verifica": verifica_comex,
-        "assinatura": lambda r: r["topo"],
+        # Um Ranking vazio não tem assinatura: ele é idêntico em dólar e em
+        # quilo por construção, e isso está certo. Devolver None aqui pula a
+        # comparação, em vez de acusar um controle inerte que não existe.
+        "assinatura": lambda r: None if r.get("vazio") else (r["topo"] or r["ranking"]),
         # `compproduto` é preenchido com a primeira categoria quando vem vazio
         # ou inválido, e `year` pode recuar para o último ano completo. Pedido
         # vazio já é pulado na própria comparação, então `state` não precisa
@@ -311,6 +414,18 @@ def roda_app(pagina, base, app, cfg, falhas):
         pagina.goto(url, wait_until="networkidle")
         if caso.get("clique"):
             pagina.click(caso["clique"])
+        # Sequência de interações. A `query` sozinha só alcança estados que a
+        # URL sabe descrever, e há bugs que só existem no CAMINHO até um
+        # estado: desabilitar um controle impede criar uma combinação, não
+        # chegar nela por outra rota. Ver o caso "SH4 + país" abaixo.
+        for passo in caso.get("passos", []):
+            if passo[0] == "clique":
+                pagina.click(passo[1])
+            elif passo[0] == "escolhe":
+                pagina.select_option(passo[1], passo[2])
+            else:
+                raise ValueError(f"passo desconhecido: {passo[0]!r}")
+            pagina.wait_for_timeout(1200)
         # networkidle cobre os fetch tardios; esta espera é para o render que
         # acontece depois deles, e para a animação do Leaflet assentar.
         pagina.wait_for_timeout(1500)
@@ -328,15 +443,34 @@ def roda_app(pagina, base, app, cfg, falhas):
         if r["carregando"]:
             falhas.append((f"{app}/{nome}", "preso em Carregando", url))
             continue
-        if r["marcas"] < 3:
+        # O piso é 1, não 3. Enquanto a contagem incluía os painéis escondidos
+        # das outras vistas, 3 era um número qualquer acima do lixo de fundo;
+        # com o filtro de visibilidade na sonda ela virou a contagem literal do
+        # que está na tela, e aí 2 é um gráfico legítimo — a Composição por
+        # estado com uma UF só desenha duas faixas, a da UF e a de "Outros".
+        # Quem pega "moldura desenhada, dado nenhum" é o verifica_comex, pelo
+        # eixo degenerado, que foi o bug que deu origem a este arquivo.
+        #
+        # O estado de vazio é exceção até disso: ele desenha uma frase, não um
+        # gráfico, e é o resultado certo para a combinação pedida.
+        if r["marcas"] < 1 and not r.get("vazio"):
             falhas.append((f"{app}/{nome}", f"nada desenhado ({r['marcas']} marcas)", url))
             continue
 
-        ignorados = params_ignorados(query, r["efetiva"], cfg["normaliza"])
+        # Num caso com passos a URL final descreve onde as interações
+        # pararam, não o que a query pediu — comparar as duas não diz nada.
+        normaliza = cfg["normaliza"] | caso.get("normaliza_extra", set())
+        ignorados = [] if caso.get("passos") else params_ignorados(query, r["efetiva"], normaliza)
         if ignorados:
             falhas.append((f"{app}/{nome}",
                            "parâmetro ignorado, este caso não testa o que diz: "
                            + "; ".join(ignorados), url))
+            continue
+
+        proibido = caso.get("nao_no_titulo")
+        if proibido and proibido in r.get("titulo", ""):
+            falhas.append((f"{app}/{nome}",
+                           f"o título anuncia {proibido!r} e o filtro não filtrou: {r['titulo']!r}", url))
             continue
 
         problema = cfg["verifica"](r)
@@ -357,8 +491,8 @@ def roda_app(pagina, base, app, cfg, falhas):
             else:
                 assinaturas[grupo][ass] = nome
 
-        resumo = r.get("topo") or f"{r.get('cores')} cores"
-        print(f"  {app}/{nome:38s} marcas={r['marcas']:<5d} {resumo}")
+        resumo = r.get("topo") or r.get("ranking") or f"{r.get('cores')} cores"
+        print(f"  {app}/{nome:38s} marcas={r['marcas']:<5d} {resumo[:70]}")
 
 
 def main():

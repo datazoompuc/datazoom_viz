@@ -52,25 +52,89 @@ html, body {
 
 /* ---- Sidebar ---- */
 
+/* A rolagem mora na .menucol-conteudo, não aqui.
+ *
+ * Enquanto a coluna inteira rolava, o rodapé rolava junto e sumia nas telas
+ * baixas — e no modo embutido o quadro da página tem 600px de piso, então
+ * algumas vistas passam disso sempre. A tentativa de prender o rodapé com
+ * `position: sticky` resolvia o sumiço e criava coisa pior: sticky desloca sem
+ * tirar do fluxo, então a faixa opaca passava POR CIMA dos campos. Em 600px o
+ * campo de Categoria ficava coberto inteiro e o de País de destino sumia.
+ *
+ * Com a rolagem num filho, o rodapé fica fora dela: sempre visível, nunca por
+ * cima de nada, e sem custar altura.
+ *
+ * O padding horizontal desce para os filhos, para a barra de rolagem correr
+ * rente à borda em vez de flutuar dentro de uma faixa de 20px.
+ */
 .menucol {
   flex: 0 0 300px;
   background: linear-gradient(165deg, var(--sidebar-a), var(--sidebar-b));
   color: #fff;
-  padding: 20px;
-  overflow-y: auto;
+  padding: 20px 0;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
 }
 
-/* Procedência, e a âncora visual da base da barra lateral.
+/* `min-height: 0` é o que permite encolher abaixo do conteúdo: sem ele um item
+   flex não encolhe além do tamanho natural e a rolagem nunca acontece. */
+.menucol-conteudo {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 20px;
+  display: flex;
+  flex-direction: column;
+}
+
+/* As duas peças de rodapé — procedência e logo — num invólucro só, fora da
+ * área que rola. É a âncora visual da base da barra lateral, o que impede ela
+ * de terminar em gradiente vazio no modo embutido, onde o logo sai de cena
+ * porque a página de fora já tem um.
  *
- * O `margin-top: auto` mora aqui, e não no logo, porque esta é a primeira
- * das duas peças de rodapé: o auto empurra o par todo para baixo. Dois
- * `auto` na mesma coluna repartiriam a sobra em vez de somar.
- *
- * É também o que impede a barra de terminar em gradiente vazio no modo
- * embutido, onde o logo sai de cena porque a página de fora já tem um.
+ * Não precisa de `margin-top: auto`: o `flex: 1 1 auto` da .menucol-conteudo
+ * já come a sobra e empurra este bloco para o fim.
  */
+.menucol-rodape {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  padding: 0 20px;
+  /* Risco de meio pixel separando o rodapé do conteúdo. Sem ele o rodapé
+     encosta no ponto onde a lista foi recortada e a barra parece terminar ali,
+     o que esconde que há mais controles acima. A barra de rolagem não serve de
+     aviso: no macOS ela só aparece enquanto se rola. */
+  border-top: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+.menucol-fonte {
+  margin: 0;
+  padding-top: 24px;
+  font-size: 0.78rem;
+  line-height: 1.4;
+  color: rgba(255, 255, 255, 0.72);
+  flex: 0 0 auto;
+}
+.menucol-fonte a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.menucol-fonte a:hover { color: #fff; }
+
+.menucol-logo {
+  padding-top: 14px;
+  height: 64px;
+  background-image: url("../shared/img/logo_datazoom_branco_horizontal.png");
+  background-repeat: no-repeat;
+  background-position: left bottom;
+  background-size: contain;
+  pointer-events: none;
+  opacity: 0.95;
+  flex: 0 0 auto;
+}
+
 /*
    Botão de tela cheia, no mesmo canto do seletor de idioma — que embutido está
    escondido, então o canto está livre e o botão não custa altura. Isso importa:
@@ -103,35 +167,6 @@ html, body {
 .embed .fullscreen-corner svg { display: block; }
 .embed .fullscreen-corner:hover { background: #f6f2ea; }
 .embed .fullscreen-corner:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
-
-.menucol-fonte { margin-top: 14px; }
-
-.menucol-fonte {
-  margin: auto 0 0;
-  padding-top: 24px;
-  font-size: 0.78rem;
-  line-height: 1.4;
-  color: rgba(255, 255, 255, 0.72);
-  flex: 0 0 auto;
-}
-.menucol-fonte a {
-  color: inherit;
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
-.menucol-fonte a:hover { color: #fff; }
-
-.menucol-logo {
-  padding-top: 14px;
-  height: 64px;
-  background-image: url("../shared/img/logo_datazoom_branco_horizontal.png");
-  background-repeat: no-repeat;
-  background-position: left bottom;
-  background-size: contain;
-  pointer-events: none;
-  opacity: 0.95;
-  flex: 0 0 auto;
-}
 
 .plot_name {
   margin: 0 0 4px;
@@ -235,6 +270,17 @@ html, body {
   font-size: 0.9rem;
 }
 
+/* Ranking sem linha nenhuma (ver mostrarRankingVazio). Mesma caixa do estado
+   de carregando, com um respiro maior: é uma frase para ler, não um aviso
+   passageiro. */
+.rank-vazio {
+  padding: 32px 24px;
+  color: var(--muted);
+  font-size: 0.9rem;
+  max-width: 46ch;
+  line-height: 1.5;
+}
+
 /* Lazy-load failure state (see loadingMarkup in app.js). The same markup is
    injected into whichever view's loading slot the failed fetch belonged to,
    so it has to read correctly both inside .map-loading (a centered flex
@@ -323,7 +369,7 @@ html, body {
 
 .combo-input { cursor: text; }
 
-/* In normal flow, not absolutely positioned: .menucol is a scroll
+/* In normal flow, not absolutely positioned: .menucol-conteudo is a scroll
    container, which would clip a floating panel opened near its bottom. */
 .combo-panel {
   margin-top: 2px;
@@ -1046,7 +1092,7 @@ html, body {
 */
 .embed .plot_name,
 .embed .plot_desc,
-.embed .menucol > hr,
+.embed .menucol-conteudo > hr,
 .embed .lang-toggle-corner { display: none; }
 
 /*
@@ -1067,6 +1113,7 @@ html, body {
 */
 .embed .menucol-logo { height: 30px; padding-top: 8px; }
 .embed .menucol-fonte { padding-top: 14px; }
+
 
 /* O padding à direita continua: o canto que o seletor de idioma deixou passou
    a ser do botão de tela cheia, e o título não pode passar por baixo dele. */
