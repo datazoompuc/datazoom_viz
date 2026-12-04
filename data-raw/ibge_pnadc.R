@@ -4,7 +4,7 @@
 ##  Fonte: PNAD Contínua Trimestral (IBGE) via pacote datazoom.social
 ##
 ##  Datasets gerados:
-##    data/ibge_pnadc_trabalho.rds          — mercado de trabalho (demográfico)
+##    data/ibge_pnadc_taxas.rds          — mercado de trabalho (demográfico)
 ##    data/ibge_pnadc_atividades_ocupacoes.rds — CNAE + COD + setor combinados
 ##
 ##  ── COMO ATUALIZAR ──────────────────────────────────────────────────────────
@@ -22,9 +22,9 @@
 ##     - Execute o bloco "SEÇÃO 1 — DOWNLOAD" para baixar todos os trimestres
 ##     - Isso pode demorar bastante (vários GB de dados brutos)
 ##
-##  2. GERAR DATASET DEMOGRÁFICO — ibge_pnadc_trabalho (Seção 2)
+##  2. GERAR DATASET DEMOGRÁFICO — ibge_pnadc_taxas (Seção 2)
 ##     - Execute a "SEÇÃO 2 — DATASET DEMOGRÁFICO"
-##     - Gera: ibge_pnadc_trabalho.rds
+##     - Gera: ibge_pnadc_taxas.rds
 ##
 ##  3. GERAR DATASETS CNAE/COD/ATIVIDADES (Seção 3)
 ##     - Execute a "SEÇÃO 3 — DATASETS CNAE / COD / ATIVIDADES"
@@ -64,7 +64,7 @@ files <- list.files(source_path, pattern = "*.rds", full.names = TRUE)
 
 # ── SEÇÃO 2 — DATASET DEMOGRÁFICO ────────────────────────────────────────────
 #
-#  Gera ibge_pnadc_trabalho.rds.
+#  Gera ibge_pnadc_taxas.rds.
 #  Recortes: Brasil, regiões, Amazônia Legal, UFs × Todos/Sexo/Faixa etária/Escolaridade.
 
 # function that calculates summary statistics by grouping variable
@@ -370,7 +370,7 @@ dat %<>% mutate(across(where(is.character), enc2utf8))
 
 # saving data file
 
-readr::write_rds(dat, "ts_ibge_pnadc_trabalho/ibge_pnadc_trabalho.rds", compress = "gz")
+readr::write_rds(dat, "data/ibge_pnadc_taxas.rds", compress = "gz")
 
 ############################
 ## Dictionary -- Trabalho ##
@@ -421,7 +421,7 @@ temp_param_table <- temp_param_table %>%
         )
     )
 
-write.csv(temp_param_table, file = "data/ibge_pnadc_trabalho_dic.csv", fileEncoding = "UTF-8")
+write.csv(temp_param_table, file = "data/ibge_pnadc_taxas_dic.csv", fileEncoding = "UTF-8")
 
 
 # ── SEÇÃO 3 — DATASETS CNAE / COD / ATIVIDADES ───────────────────────────────
