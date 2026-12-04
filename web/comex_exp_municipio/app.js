@@ -148,9 +148,12 @@
       medida_valor: "Valor",
       medida_kg: "Quantidade",
       medida_percapita: "Por habitante",
+      medida_pib: "% do PIB",
+      unit_pib: "% do PIB municipal",
+      medida_pib_ressalva: "Exportação é valor bruto e PIB é valor adicionado, então passar de 100% acontece. E o MDIC atribui a exportação à sede do exportador, não ao município onde se produziu.",
       unit_percapita: "US$ por habitante",
       medida_percapita_indisponivel: "Por habitante não vale na Composição: ela empilha estados, e somar valores já divididos por populações diferentes soma razões, não pessoas.",
-      medida_percapita_sem_ano: "Sem população para {ano}. O IBGE não estimou no ano do Censo, e o app não inventa denominador.",
+      medida_percapita_sem_ano: "Sem denominador para {ano}. O app não inventa: a população do IBGE não tem 2023, e o PIB municipal para em 2023.",
       medida_ano_ajustado: "O ano foi para {novo}, porque não há denominador em {antigo}.",
       medida_hint_produto: "Somar quilos de produtos diferentes compara peso, não importância econômica",
       unit_kg: "kg",
@@ -326,9 +329,12 @@
       medida_valor: "Value",
       medida_kg: "Quantity",
       medida_percapita: "Per capita",
+      medida_pib: "% of GDP",
+      unit_pib: "% of municipal GDP",
+      medida_pib_ressalva: "Exports are gross value and GDP is value added, so above 100% does happen. And MDIC attributes exports to the exporter's head office, not the municipality where the goods were produced.",
       unit_percapita: "US$ per inhabitant",
       medida_percapita_indisponivel: "Per capita does not apply in Composition: it stacks states, and adding up values already divided by different populations adds ratios, not people.",
-      medida_percapita_sem_ano: "No population figure for {ano}. IBGE did not estimate it in the Census year, and the app does not invent a denominator.",
+      medida_percapita_sem_ano: "No denominator for {ano}. The app does not invent one: IBGE has no 2023 population, and municipal GDP stops at 2023.",
       medida_ano_ajustado: "Year moved to {novo}: there is no denominator for {antigo}.",
       medida_hint_produto: "Adding up kilos across different products compares weight, not economic importance",
       unit_kg: "kg",
@@ -401,7 +407,7 @@
   // esparsa (ver o export). Trocar de medida não busca nada: só
   // reconstrói os índices derivados a partir dos dados que já estão em
   // memória, o que mantém o botão instantâneo.
-  const MEDIDAS = ["valor", "kg", "percapita"];
+  const MEDIDAS = ["valor", "kg", "percapita", "pib"];
 
   // "percapita" NAO e projetada na origem, ao contrario de valor e kg, e isso
   // nao e detalhe de implementacao: e o que a mantem correta.
@@ -414,7 +420,7 @@
   //
   // Entao campoMedida()/posMedida() devolvem o NUMERADOR (o valor em US$) em
   // per capita, e a divisao acontece na exibicao, depois da agregacao, onde a
-  // entidade e o ano ja estao definidos. Ver porHabitante() e popDoEscopo().
+  // entidade e o ano ja estao definidos. Ver normalizaValor() e denomDoEscopo().
 
   // Nome do campo nas linhas de objeto ({municipio, ano, valor, kg}).
   // Refaz todo índice derivado a partir dos dados crus que já estão em
@@ -493,7 +499,7 @@
   // Medida que precisa de um denominador de fora da base. Ver o comentario de
   // MEDIDAS: ela nao passa por projetarMedida nem por posMedida.
   function medidaRelativa() {
-    return state.medida === "percapita";
+    return state.medida === "percapita" || state.medida === "pib";
   }
 
   const state = {
@@ -948,10 +954,10 @@
   // e a tela diz isso em vez de desenhar um numero inventado.
   let denominadores = null;
   let denominadoresPromise = null;
-  let popPorMuniAno = null;  // "municipio\0ano" -> habitantes
-  let popPorUfAno = null;    // "uf\0ano"        -> habitantes
-  let popRegiaoAno = null;   // ano              -> habitantes
-  let anosComPopulacao = null;
+  // medida -> { porMuni, porUf, regiao, anos, porcento }, montado em
+  // indexarDenominadores. Uma estrutura por medida relativa, para o resto do
+  // codigo nunca precisar saber QUAL denominador esta dividindo.
+  let denomPorMedida = null;
 
   function ensureDenominadoresLoaded() {
     if (loadFailed) return suppressedLoad();
@@ -961,7 +967,8 @@
       indexarDenominadores();
       // Primeira carga: a medida ja esta escolhida e so agora da para saber
       // se o ano tem denominador.
-      ajustaAnoAoDenominador();
+      ajustaAnoAoDenominador(trocaDeMedidaPendente);
+      trocaDeMedidaPendente = false;
     }), () => { denominadoresPromise = null; });
     return denominadoresPromise;
   }
@@ -969,55 +976,90 @@
   // Os agregados por UF e da regiao sao somados aqui, uma vez, em vez de a
   // cada render. Dependem de municipioMeta, que ja existe quando este fetch
   // acontece (ele so e disparado por uma escolha do usuario, depois do init).
+  //
+  // O PIB e CONVERTIDO AQUI, de R$ mil para US$, pela media anual da PTAX que
+  // viaja no mesmo arquivo. O export manda os dois ingredientes separados de
+  // proposito, para quem abrir o JSON ver a conta; quem a faz e este laco, uma
+  // vez, em vez de cada consumidor lembrar da moeda.
   function indexarDenominadores() {
-    popPorMuniAno = new Map();
-    popPorUfAno = new Map();
-    popRegiaoAno = new Map();
-    anosComPopulacao = new Set(denominadores.anos_populacao);
-    for (const [idx, ano, habitantes] of denominadores.populacao) {
-      const municipio = denominadores.municipios[idx];
-      popPorMuniAno.set(municipio + "\u0000" + ano, habitantes);
-      popRegiaoAno.set(ano, (popRegiaoAno.get(ano) || 0) + habitantes);
-      const meta = municipioMeta.get(municipio);
-      if (meta) {
-        const k = meta.uf + "\u0000" + ano;
-        popPorUfAno.set(k, (popPorUfAno.get(k) || 0) + habitantes);
+    const cambio = new Map(denominadores.cambio.map(([ano, taxa]) => [ano, taxa]));
+
+    const monta = (celulas, anos, converte) => {
+      const porMuni = new Map(), porUf = new Map(), regiao = new Map();
+      for (const [idx, ano, bruto] of celulas) {
+        const v = converte(bruto, ano);
+        if (!(v > 0)) continue;
+        const municipio = denominadores.municipios[idx];
+        porMuni.set(municipio + "\u0000" + ano, v);
+        regiao.set(ano, (regiao.get(ano) || 0) + v);
+        const meta = municipioMeta.get(municipio);
+        if (meta) {
+          const k = meta.uf + "\u0000" + ano;
+          porUf.set(k, (porUf.get(k) || 0) + v);
+        }
       }
-    }
+      return { porMuni, porUf, regiao, anos: new Set(anos) };
+    };
+
+    denomPorMedida = {
+      percapita: {
+        ...monta(denominadores.populacao, denominadores.anos_populacao, (v) => v),
+        // Per capita devolve US$ por habitante, nao uma porcentagem.
+        porcento: false
+      },
+      pib: {
+        ...monta(denominadores.pib, denominadores.anos_pib,
+                 (v, ano) => (cambio.has(ano) ? (v * 1000) / cambio.get(ano) : 0)),
+        porcento: true
+      }
+    };
   }
 
-  function popDe(municipio, ano) {
-    if (!popPorMuniAno) return null;
-    const v = popPorMuniAno.get(municipio + "\u0000" + ano);
+  // O denominador da medida corrente, ou null fora de uma medida relativa.
+  function denomAtual() {
+    return (medidaRelativa() && denomPorMedida) ? denomPorMedida[state.medida] : null;
+  }
+
+  function denomDe(municipio, ano) {
+    const d = denomAtual();
+    if (!d) return null;
+    const v = d.porMuni.get(municipio + "\u0000" + ano);
     return v > 0 ? v : null;
   }
 
-  // Habitantes do ESCOPO num ano, com a precedencia de sempre: um municipio,
+  // Denominador do ESCOPO num ano, com a precedencia de sempre: um municipio,
   // senao o estado selecionado, senao a regiao inteira.
   //
-  // Errar o denominador aqui e o jeito mais facil de produzir um numero
-  // plausivel e errado. Com um estado filtrado, dividir pela populacao da
-  // Amazonia Legal inteira da um per capita varias vezes menor, e nada na tela
-  // denuncia: a ordem das barras continua a mesma e so a escala muda.
-  function popDoEscopo(municipio, uf, ano) {
-    if (!popPorMuniAno) return null;
-    if (municipio) return popDe(municipio, ano);
+  // Errar aqui e o jeito mais facil de produzir um numero plausivel e errado.
+  // Com um estado filtrado, dividir pela populacao da Amazonia Legal inteira
+  // da um per capita varias vezes menor, e nada na tela denuncia: a ordem das
+  // barras continua a mesma e so a escala muda.
+  function denomDoEscopo(municipio, uf, ano) {
+    const d = denomAtual();
+    if (!d) return null;
+    if (municipio) return denomDe(municipio, ano);
     if (uf) {
-      const v = popPorUfAno.get(uf + "\u0000" + ano);
+      const v = d.porUf.get(uf + "\u0000" + ano);
       return v > 0 ? v : null;
     }
-    const v = popRegiaoAno.get(ano);
+    const v = d.regiao.get(ano);
     return v > 0 ? v : null;
   }
 
-  // Divide pelo denominador da entidade. Fora de per capita devolve o valor
-  // como esta, para quem chama nao precisar perguntar qual e a medida.
+  // Aplica a razao, ja com o fator de porcentagem quando a medida e uma.
+  function aplicaDenominador(valor, denominador) {
+    const d = denomAtual();
+    if (!d || !denominador) return null;
+    return d.porcento ? (valor / denominador) * 100 : valor / denominador;
+  }
+
+  // Divide pelo denominador da entidade. Fora de uma medida relativa devolve o
+  // valor como esta, para quem chama nao precisar perguntar qual e a medida.
   // Devolve null quando falta denominador, e null quer dizer "nao existe",
   // nunca zero.
-  function porHabitante(valor, municipio, ano) {
+  function normalizaValor(valor, municipio, ano) {
     if (!medidaRelativa()) return valor;
-    const pop = popDe(municipio, ano);
-    return pop ? valor / pop : null;
+    return aplicaDenominador(valor, denomDe(municipio, ano));
   }
 
   // Normaliza uma lista de {municipio, valor} e REORDENA.
@@ -1027,23 +1069,23 @@
   function normalizaPorMunicipio(rows, ano) {
     if (!medidaRelativa()) return rows;
     return rows
-      .map((r) => ({ ...r, valor: porHabitante(r.valor, r.municipio, ano) }))
+      .map((r) => ({ ...r, valor: normalizaValor(r.valor, r.municipio, ano) }))
       .filter((r) => r.valor != null)
       .sort((a, b) => b.valor - a.valor);
   }
 
-  // Total do escopo na medida corrente. Em per capita e a SOMA DOS
-  // NUMERADORES dividida pela populacao do escopo, nunca a soma dos per capita
+  // Total do escopo na medida corrente. Numa medida relativa e a SOMA DOS
+  // NUMERADORES dividida pelo denominador do escopo, nunca a soma das razoes
   // de cada municipio: media de razoes nao e a razao das somas.
   function totalDoEscopo(linhasNumerador, municipio, uf, ano) {
     const soma = linhasNumerador.reduce((s, r) => s + r.valor, 0);
     if (!medidaRelativa()) return soma;
-    const pop = popDoEscopo(municipio, uf, ano);
-    return pop ? soma / pop : null;
+    return aplicaDenominador(soma, denomDoEscopo(municipio, uf, ano));
   }
 
   function anoSemDenominador(ano) {
-    return medidaRelativa() && !!anosComPopulacao && !anosComPopulacao.has(ano);
+    const d = denomAtual();
+    return !!d && !d.anos.has(ano);
   }
 
   // Aviso de uma vez so: fica ate a pessoa mexer no ano ou na medida de novo.
@@ -1058,10 +1100,26 @@
   // no MEIO da populacao, e quem arrastar o ano ate la de proposito tem que
   // poder ficar — ali a tela explica que nao ha denominador, em vez de
   // empurrar a pessoa de volta.
-  function ajustaAnoAoDenominador() {
-    if (!medidaRelativa() || !anosComPopulacao || !anosComPopulacao.size) return;
-    if (anosComPopulacao.has(state.year)) return;
-    const anos = [...anosComPopulacao].sort((a, b) => a - b);
+  // true quando o ano veio escrito na URL, e nao do padrao do app.
+  let anoVeioDaUrl = false;
+
+  // Na PRIMEIRA vez que alguem escolhe uma medida relativa o arquivo de
+  // denominadores ainda nao chegou, entao o ajuste do ano acontece depois, no
+  // .then da carga. Sem esta bandeira aquele ajuste nao saberia que veio de
+  // uma troca de medida e trataria o ano como se fosse o da URL.
+  let trocaDeMedidaPendente = false;
+
+  function ajustaAnoAoDenominador(trocaDeMedida = false) {
+    const d = denomAtual();
+    if (!d || !d.anos.size) return;
+    if (d.anos.has(state.year)) return;
+    // Ano escrito na URL e escolha de quem abriu o link, igual a arrastar o
+    // seletor: nao se mexe. O ajuste existe para o ano PADRAO do app, que e o
+    // ultimo completo e pode cair depois do fim do denominador (o PIB do IBGE
+    // para em 2023 e o app abre em 2025). Quem pediu 2023 de proposito vê a
+    // tela explicando que ali nao ha denominador.
+    if (anoVeioDaUrl && !trocaDeMedida) return;
+    const anos = [...d.anos].sort((a, b) => a - b);
     const anteriores = anos.filter((a) => a < state.year);
     const destino = anteriores.length ? anteriores[anteriores.length - 1] : anos[0];
     const antigo = state.year;
@@ -1372,6 +1430,7 @@
   function unidadeMedida(t) {
     if (state.medida === "kg") return t.unit_kg;
     if (state.medida === "percapita") return t.unit_percapita;
+    if (state.medida === "pib") return t.unit_pib;
     return t.unit_explore_dollar;
   }
 
@@ -1381,7 +1440,7 @@
   // chave `_kg` correspondente para ela acompanhar o botão.
   function tMedida(chave) {
     const t = I18N[state.lang];
-    const sufixo = state.medida === "kg" ? "_kg" : state.medida === "percapita" ? "_percapita" : "";
+    const sufixo = state.medida === "valor" ? "" : "_" + state.medida;
     if (sufixo && t[chave + sufixo]) return t[chave + sufixo];
     return t[chave];
   }
@@ -2149,9 +2208,8 @@
     const qMapMode = params.get("mapmode");
 
     state.lang = qLang === "en" ? "en" : "pt";
-    state.year = Number.isFinite(qYear) && qYear >= dictionary.year_inicio && qYear <= dictionary.year_final
-      ? qYear
-      : ultimoAnoCompleto();
+    anoVeioDaUrl = Number.isFinite(qYear) && qYear >= dictionary.year_inicio && qYear <= dictionary.year_final;
+    state.year = anoVeioDaUrl ? qYear : ultimoAnoCompleto();
     state.view = ["ranking", "composition", "change", "trends", "explore", "map"].includes(qView) ? qView : "ranking";
     // null (not ufList[0]) if absent/invalid — "Todos os estados" is a
     // valid, common default for every view except Variação, which forces
@@ -2171,7 +2229,7 @@
     const decodedMunis = qMunis ? qMunis.split("|").filter((m) => totalsByMunicipio.has(m)) : [];
     state.exploreMunis = decodedMunis.length ? decodedMunis : computeTrendMunicipalities(5);
     state.medida = MEDIDAS.includes(params.get("medida")) ? params.get("medida") : "valor";
-    if (state.medida === "percapita" && !medidaRelativaVale(state.view)) state.medida = "valor";
+    if (medidaRelativa() && !medidaRelativaVale(state.view)) state.medida = "valor";
     state.exploreLog = qLog === "1";
     // Mutually exclusive (see the checkbox handlers below) — a hand-built
     // URL requesting both falls back to log, since that's the one most
@@ -2298,6 +2356,7 @@
     document.getElementById("medida-valor").addEventListener("click", () => setMedida("valor"));
     document.getElementById("medida-kg").addEventListener("click", () => setMedida("kg"));
     document.getElementById("medida-percapita").addEventListener("click", () => setMedida("percapita"));
+    document.getElementById("medida-pib").addEventListener("click", () => setMedida("pib"));
     aplicarMedida();
 
     document.getElementById("play-btn").addEventListener("click", togglePlay);
@@ -2702,14 +2761,16 @@
 
   function setMedida(medida) {
     if (!MEDIDAS.includes(medida) || medida === state.medida) return;
-    if (medida === "percapita" && !medidaRelativaVale(state.view)) return;
+    if (medida !== "valor" && medida !== "kg" && !medidaRelativaVale(state.view)) return;
     avisoAnoAjustado = null;
+    trocaDeMedidaPendente = true;
     state.medida = medida;
     // Reconstrói a partir do que já está em memória: sem fetch, sem
     // esperar. Ver rebuildPorMedida.
     rebuildPorMedida();
     aplicarMedida();
-    ajustaAnoAoDenominador();
+    ajustaAnoAoDenominador(true);
+    if (denomPorMedida) trocaDeMedidaPendente = false;
     updateUrl();
     render();
   }
@@ -2737,11 +2798,12 @@
 
     // Desabilitar, e nao esconder: um botao que some sem explicacao faz a
     // pessoa procurar o que ela viu na tela anterior.
-    const btnPc = document.getElementById("medida-percapita");
-    if (btnPc) {
-      const vale = medidaRelativaVale(state.view);
-      btnPc.disabled = !vale;
-      btnPc.title = vale ? "" : I18N[state.lang].medida_percapita_indisponivel;
+    const vale = medidaRelativaVale(state.view);
+    for (const id of ["medida-percapita", "medida-pib"]) {
+      const btn = document.getElementById(id);
+      if (!btn) continue;
+      btn.disabled = !vale;
+      btn.title = vale ? "" : I18N[state.lang].medida_percapita_indisponivel;
     }
     // O aviso só aparece onde ele vale: somar quilos entre produtos
     // diferentes compara peso, não relevância econômica. Nas telas
@@ -2759,6 +2821,7 @@
       let texto = null;
       if (avisoAnoAjustado) texto = avisoAnoAjustado;
       else if (!medidaRelativaVale(state.view)) texto = t.medida_percapita_indisponivel;
+      else if (state.medida === "pib") texto = t.medida_pib_ressalva;
       else if (state.medida === "kg" && orientacaoCategorica) texto = t.medida_hint_produto;
       hint.classList.toggle("hidden", !texto);
       if (texto) hint.textContent = texto;
@@ -2776,7 +2839,7 @@
     // A medida e global e nem toda tela a define. Cair para valor sem dizer
     // nada deixaria o grafico certo com o botao mentindo, entao a queda
     // aparece no aviso embaixo dos botoes (ver aplicarMedida).
-    if (state.medida === "percapita" && !medidaRelativaVale(view)) state.medida = "valor";
+    if (medidaRelativa() && !medidaRelativaVale(view)) state.medida = "valor";
     document.getElementById("view-ranking").classList.toggle("active", view === "ranking");
     document.getElementById("view-composition").classList.toggle("active", view === "composition");
     document.getElementById("view-change").classList.toggle("active", view === "change");
@@ -3035,6 +3098,7 @@
     document.getElementById("medida-valor").textContent = t.medida_valor;
     document.getElementById("medida-kg").textContent = t.medida_kg;
     document.getElementById("medida-percapita").textContent = t.medida_percapita;
+    document.getElementById("medida-pib").textContent = t.medida_pib;
     aplicarMedida();
     document.getElementById("label_log_scale").textContent = t.label_log_scale;
     document.getElementById("label_index_first").textContent = t.label_index_first;
@@ -3537,14 +3601,14 @@
   // deliberado: computeTrendMunicipalities e topKeysByTotal escolhem o top-N
   // somando a serie, entao eles passam a escolher por per capita, que e o que
   // a tela promete.
-  function normalizaDataSource(dataSource, popDaChave) {
+  function normalizaDataSource(dataSource, denomDaChave) {
     if (!medidaRelativa() || !dataSource) return dataSource;
     const out = new Map();
     for (const [chave, anos] of dataSource) {
       const m = new Map();
       for (const [ano, valor] of anos) {
-        const pop = popDaChave(chave, ano);
-        if (pop) m.set(ano, valor / pop);
+        const v = aplicaDenominador(valor, denomDaChave(chave, ano));
+        if (v != null) m.set(ano, v);
       }
       if (m.size) out.set(chave, m);
     }
@@ -3676,9 +3740,9 @@
     // do ranking de municipios.
     const numerador = rows;
     if (medidaRelativa()) {
-      const pop = popDoEscopo(state.rankingScope, state.uf, state.year);
-      if (!pop) { mostrarRankingSemDenominador(); return; }
-      rows = rows.map((r) => ({ ...r, valor: r.valor / pop }));
+      const den = denomDoEscopo(state.rankingScope, state.uf, state.year);
+      if (!den) { mostrarRankingSemDenominador(); return; }
+      rows = rows.map((r) => ({ ...r, valor: aplicaDenominador(r.valor, den) }));
     }
 
     const top = rows.slice(0, TOP_N);
@@ -4283,7 +4347,7 @@
       return;
     }
 
-    const dataSource = normalizaDataSource(changeDataSource(), (municipio, ano) => popDe(municipio, ano));
+    const dataSource = normalizaDataSource(changeDataSource(), (municipio, ano) => denomDe(municipio, ano));
     if (!dataSource) {
       document.getElementById("change-rows").innerHTML = `<div class="prodrank-loading">${loadingMarkup()}</div>`;
       const level = state.changeAggLevel;
@@ -4328,16 +4392,16 @@
     // Mas ele MUDA entre os dois anos, e e justamente essa mudanca que faz a
     // variacao per capita diferir da absoluta: um municipio pode exportar mais
     // e exportar menos por habitante.
-    const popA = medidaRelativa() ? popDoEscopo(scope, uf, yearA) : 1;
-    const popB = medidaRelativa() ? popDoEscopo(scope, uf, yearB) : 1;
-    if (!popA || !popB) return [];
+    const denA = medidaRelativa() ? denomDoEscopo(scope, uf, yearA) : null;
+    const denB = medidaRelativa() ? denomDoEscopo(scope, uf, yearB) : null;
+    if (medidaRelativa() && (!denA || !denB)) return [];
     const byProduto = new Map(); // produto -> {valueA, valueB}
     for (const r of scopeRows) {
       if (r.ano !== yearA && r.ano !== yearB) continue;
       if (!byProduto.has(r.produto)) byProduto.set(r.produto, { valueA: 0, valueB: 0 });
       const entry = byProduto.get(r.produto);
-      if (r.ano === yearA) entry.valueA += r.valor / popA;
-      else entry.valueB += r.valor / popB;
+      if (r.ano === yearA) entry.valueA += medidaRelativa() ? aplicaDenominador(r.valor, denA) : r.valor;
+      else entry.valueB += medidaRelativa() ? aplicaDenominador(r.valor, denB) : r.valor;
     }
     const rows = Array.from(byProduto.entries()).map(([produto, { valueA, valueB }]) => ({ produto, valueA, valueB, delta: valueB - valueA }));
     rows.sort((a, b) => b.delta - a.delta);
@@ -4716,7 +4780,7 @@
       const level = nivelCategoria(state.trendsOrientation, state.trendsProdutoLevel);
       const dataSource = normalizaDataSource(
         trendsProdutoDataSource(),
-        (_chave, ano) => popDoEscopo(state.trendsScope, state.uf, ano));
+        (_chave, ano) => denomDoEscopo(state.trendsScope, state.uf, ano));
       if (!dataSource) {
         grid.innerHTML = `<div class="prodrank-loading">${loadingMarkup()}</div>`;
         ensureLevelLoaded(level).then(() => {
@@ -4734,7 +4798,7 @@
       return;
     }
 
-    const dataSource = normalizaDataSource(trendsDataSource(), (municipio, ano) => popDe(municipio, ano));
+    const dataSource = normalizaDataSource(trendsDataSource(), (municipio, ano) => denomDe(municipio, ano));
     if (!dataSource) {
       grid.innerHTML = `<div class="prodrank-loading">${loadingMarkup()}</div>`;
       const level = state.trendsAggLevel;
@@ -4895,7 +4959,7 @@
   function buildExploreSeries() {
     if (state.exploreOrientation !== "municipio") return buildExploreProdutoSeries();
 
-    const dataSource = normalizaDataSource(exploreDataSource(), (municipio, ano) => popDe(municipio, ano));
+    const dataSource = normalizaDataSource(exploreDataSource(), (municipio, ano) => denomDe(municipio, ano));
     if (!dataSource) return null;
 
     const years = anosDaSerie();
@@ -4924,7 +4988,7 @@
     if (isLazyLevel(level) && !compositionIndexFor(level)) return null;
     const dataSource = normalizaDataSource(
       categoryRowsToProdutoMap(scopeCompositionRows(level, state.exploreScope, state.uf)),
-      (_chave, ano) => popDoEscopo(state.exploreScope, state.uf, ano));
+      (_chave, ano) => denomDoEscopo(state.exploreScope, state.uf, ano));
 
     const years = anosDaSerie();
 
@@ -5491,7 +5555,11 @@
   // being UI copy to translate.
   function fmtAbbrev(x) {
     if (x === null || x === undefined || Number.isNaN(x)) return "";
-    return state.medida === "kg" ? fmtAbbrevKg(x) : fmtAbbrevValor(x);
+    if (state.medida === "kg") return fmtAbbrevKg(x);
+    // % do PIB e porcentagem, nao dinheiro: sem o prefixo US$, e sem os
+    // patamares bi/mi/mil, que nao fazem sentido numa razao.
+    if (state.medida === "pib") return fmtPct(x);
+    return fmtAbbrevValor(x);
   }
 
   function fmtAbbrevValor(x) {

@@ -256,10 +256,10 @@ def casos_comex():
             "normaliza_extra": {"rankpais"},
         })
 
-    # Medida "por habitante" (per capita). Grupo próprio, com a medida fixa na
-    # query em vez de multiplicada pelas duas: o que interessa aqui é que cada
-    # tela produza algo diferente da outra e do absoluto, não dólar contra
-    # quilo.
+    # Medidas relativas (por habitante e % do PIB). Grupo próprio, com a
+    # medida fixa na query em vez de multiplicada pelas duas: o que interessa
+    # aqui é que cada tela produza algo diferente da outra e do absoluto, não
+    # dólar contra quilo.
     #
     # O caso "ranking/absoluto" existe só para o "por habitante" ter com o que
     # diferir: se os dois saírem iguais, o denominador não chegou aos dados.
@@ -271,23 +271,41 @@ def casos_comex():
         ("tendencias/por habitante", "view=trends&medida=percapita"),
         ("explorar/por habitante", "view=explore&medida=percapita"),
         ("variacao/por habitante", "view=change&medida=percapita&yeara=2015&yearb=2022"),
+        ("ranking/% do PIB", "view=ranking&medida=pib"),
+        ("ranking/% do PIB/PA", "view=ranking&medida=pib&state=PA"),
+        ("ranking/% do PIB/produtos", "view=ranking&medida=pib&rankorientation=produto"),
+        ("tendencias/% do PIB", "view=trends&medida=pib"),
+        ("explorar/% do PIB", "view=explore&medida=pib"),
+        ("variacao/% do PIB", "view=change&medida=pib&yeara=2015&yearb=2020"),
     ]
     for nome, q in relativas:
-        casos.append({"nome": f"Por habitante/{nome}", "grupo": "Por habitante",
+        casos.append({"nome": f"Relativas/{nome}", "grupo": "Medidas relativas",
                       "query": f"lang=pt&year=2015&{q}"})
 
     # 2023 não tem população: o IBGE não estimou no ano do Censo. A tela diz
     # isso em vez de desenhar zero, então cai no estado de vazio da sonda.
     casos.append({
-        "nome": "Por habitante/2023 sem populacao",
+        "nome": "Relativas/2023 sem populacao",
         "query": "lang=pt&year=2023&view=ranking&medida=percapita",
+    })
+
+    # O PIB do IBGE para em 2023 e o app abre depois disso, então escolher a
+    # medida move o ano. `year` já está em `normaliza`, porque o app também o
+    # recua para o último ano completo.
+    # Sem `year` na query DE PROPOSITO: o pulo vale para o ano PADRÃO do app
+    # (o último completo, hoje 2025), não para um ano que alguém escreveu no
+    # link. O app reescreve a URL com o ano a que chegou, e `year` já está em
+    # `normaliza`.
+    casos.append({
+        "nome": "Relativas/% do PIB pula o ano padrao",
+        "query": "lang=pt&view=ranking&medida=pib",
     })
 
     # A Composição não define a medida (ela empilha estados, e somar valores já
     # divididos por populações diferentes soma razões). O app cai para valor, e
     # por isso `medida` não volta como foi pedida.
     casos.append({
-        "nome": "Por habitante/Composicao cai para valor",
+        "nome": "Relativas/Composicao cai para valor",
         "query": "lang=pt&year=2015&view=composition&medida=percapita",
         "normaliza_extra": {"medida"},
     })

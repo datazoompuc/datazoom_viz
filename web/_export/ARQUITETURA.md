@@ -290,9 +290,10 @@ Na prática: antes de prometer uma medida normalizada, confira o intervalo do
 denominador, a unidade, e em quais telas ela é definida. As três armadilhas
 estão documentadas com números reais em `GUIA_base_long.md` §4.
 
-#### Como o per capita acabou sendo construído no app de COMEX
+#### Como as medidas relativas acabaram sendo construídas no app de COMEX
 
-Três decisões que custaram descoberta e valem para a próxima medida relativa.
+São duas, "por habitante" e "% do PIB", e quatro decisões que custaram
+descoberta.
 
 **Ela não passa pela projeção na origem.** Valor e quilo são projetados nos
 dados crus, e todo índice derivado já sai projetado. Dividir ali faria
@@ -313,6 +314,20 @@ desenha uma queda a zero, que é indistinguível de um colapso real. A série
 cobre só os anos com denominador, e o marcador do ano some quando ele não
 existe.
 
+Quando o denominador **acaba antes** do ano padrão do app, escolher a medida
+move o ano para o último que tem dado, com aviso. O PIB do IBGE para em 2023 e
+o app abre em 2025, então sem isso o indicador nasceria vazio. Mas ano escrito
+na URL, ou arrastado no seletor, é escolha de quem está olhando e não se mexe:
+ali a tela explica que não há denominador. Três situações, três comportamentos.
+
+**Moeda vem antes de tudo, e a conversão fica visível.** O PIB do IBGE é em
+R$ mil correntes e a exportação em US$ FOB. O `denominadores.json` carrega o
+PIB cru e a taxa anual LADO A LADO, em vez do PIB já convertido: quem abre o
+arquivo vê os dois ingredientes, a taxa pode aparecer na interface, e trocar de
+série cambial não obriga a reexportar o PIB. A taxa sai de `data-raw/cambio.R`,
+média anual da PTAX diária de venda, dentro do repositório por decisão de
+produto (issue #270).
+
 Onde ela vale, depois de ler cada tela em vez de supor:
 
 | tela | vale? | por quê |
@@ -320,6 +335,14 @@ Onde ela vale, depois de ler cada tela em vez de supor:
 | Ranking, Tendências, Explorar, Variação | sim | cada número tem o próprio denominador |
 | Composição | **não** | ela empilha estados, e somar valores já divididos soma razões |
 | Mapa | inerte | o Mapa é categórico e não lê `state.medida` nem para quilo |
+
+O "% do PIB" passa de 100% em alguns municípios, e isso não é defeito:
+exportação é valor bruto e PIB é valor adicionado. Some a isso que o MDIC
+atribui a exportação à **sede do exportador**, não ao município de produção, e
+a cauda fica povoada de trading em cidade pequena. Em 2023 a mediana é 8% e 29
+municípios passam de 100%, com Tupirama (TO) em 571%. A ressalva aparece na
+interface sempre que a medida está ativa, e os números estão em
+`data-raw/README_comex_data.md`.
 
 A Composição **não** mostra participação, ao contrário do que o nome sugere:
 ela empilha valor absoluto. Na orientação Produto o divisor seria constante e o
@@ -381,7 +404,7 @@ Na ordem:
 | Ranking (filtrado por categoria) | `municipality_composition_{sec,sh2}.json` | município × produto × ano | SEC inicial, SH2 sob demanda |
 | Ranking (filtrado por SH4) | `product_ranking.json` | produto × município × ano | sob demanda |
 | Ranking (filtrado por país) | `municipality_sh2_pais.json` | município × SH2 × país × ano | sob demanda |
-| medida "por habitante" (todas as telas menos Composição e Mapa) | `denominadores.json` | município × ano | sob demanda |
+| medidas relativas: "por habitante" e "% do PIB" (todas as telas menos Composição e Mapa) | `denominadores.json` | município × ano, mais a taxa de câmbio por ano | sob demanda |
 | Composição | `composition_*.json`, `municipality_composition_*.json` | produto × ano | SEC inicial, SH2 sob demanda |
 | Tendências | `municipality_totals.json` | município × ano | inicial |
 | Variação | `municipality_totals.json` | município × ano | inicial |

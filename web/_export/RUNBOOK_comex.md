@@ -53,14 +53,15 @@ Escreve 15 arquivos em `web/comex_exp_municipio/data/`:
 | `products_sec.json`, `products_sh2.json`, `paises.json` | os rótulos pt/en |
 | `product_ranking.json` | ranking no nível SH4 |
 | `municipality_sh2_pais.json` | município × SH2 × país, para o filtro de país do Ranking |
-| `denominadores.json` | população e PIB por município, para as medidas relativas |
+| `denominadores.json` | população e PIB por município, mais a taxa de câmbio por ano, para as medidas relativas |
 | `dictionary.json` | intervalo de anos e quais são parciais |
 
 São quinze recortes da mesma base, por isso saem todos de um script só. O
-`denominadores.json` é a exceção parcial: ele lê `data/population.rds` e
-`data/pibmunic.rds`, e junta pelo **código do IBGE**, nunca pelo nome (as três
-bases escrevem os nomes de jeitos diferentes, e casar por nome perde os 210
-municípios acentuados, calado). O porquê está em `ARQUITETURA.md`.
+`denominadores.json` é a exceção parcial: ele lê `data/population.rds`,
+`data/pibmunic.rds` e `data/cambio_anual.rds`, e junta pelo **código do IBGE**,
+nunca pelo nome (as bases escrevem os nomes de jeitos diferentes, e casar por
+nome perde os 210 municípios acentuados, calado). Se um ano tiver PIB e não
+tiver câmbio o export **para**, com a instrução de rodar `data-raw/cambio.R`. O porquê está em `ARQUITETURA.md`.
 
 Cada arquivo de dados carrega **as duas medidas**, valor e quantidade, na
 mesma estrutura. É o que permite o botão Valor/Quantidade do app trocar sem

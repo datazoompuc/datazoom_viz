@@ -58,10 +58,13 @@
 
       <div class="var_selec_group" id="medida-group">
         <p class="vars" id="label_medida"></p>
-        <div class="view-toggle" id="medida-toggle">
+        <!-- Duas colunas, nao tres: com quatro botoes o grid de tres deixa
+             um sozinho na segunda linha. -->
+        <div class="view-toggle view-toggle-2" id="medida-toggle">
           <button class="view-btn active" id="medida-valor" data-medida="valor"></button>
           <button class="view-btn" id="medida-kg" data-medida="kg"></button>
           <button class="view-btn" id="medida-percapita" data-medida="percapita"></button>
+          <button class="view-btn" id="medida-pib" data-medida="pib"></button>
         </div>
         <p class="explore-hint hidden" id="medida-hint"></p>
       </div>

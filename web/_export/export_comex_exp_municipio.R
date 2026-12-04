@@ -420,6 +420,27 @@ le_denominador <- function(caminho, coluna, rotulo) {
 den_pop <- le_denominador("data/population.rds", "populacao", "populacao")
 den_pib <- le_denominador("data/pibmunic.rds", "pib", "pib")
 
+# O cambio viaja junto com o PIB, nao convertido nele.
+#
+# O PIB sai em R$ mil, como o IBGE publica, e a taxa sai do lado. Quem divide
+# e o navegador: pib * 1000 / cambio_medio[ano] da o PIB em US$, na mesma
+# moeda da exportacao. Guardar o PIB ja convertido seria menos codigo no app e
+# pior em tudo o mais. Assim quem abrir o JSON ve as duas coisas que a conta
+# usou, a taxa aparece no tooltip para a conversao nao ser invisivel, e trocar
+# de serie cambial no futuro nao obriga a reexportar o PIB.
+#
+# Sao 30 linhas: o arquivo nao sente.
+cambio <- readRDS("data/cambio_anual.rds") %>%
+  transmute(ano = as.integer(ano), cambio_medio)
+
+# Ano de PIB sem cambio nao tem como virar indicador, e sumir calado seria o
+# pior jeito de descobrir isso.
+sem_cambio <- setdiff(unique(den_pib$ano), cambio$ano)
+if (length(sem_cambio)) {
+  stop("anos com PIB e sem cambio (rodar data-raw/cambio.R): ",
+       paste(sort(sem_cambio), collapse = ", "))
+}
+
 # O nome do municipio vem da base de COMEX, que e a que o app usa como chave em
 # todos os outros arquivos. Traduzir o codigo aqui evita que o app tenha que
 # conhecer codigo nenhum.
@@ -441,20 +462,32 @@ denominadores <- list(
   municipios = denom_municipios,
   # Declarada no arquivo para o app nao ter que lembrar de cor, e para quem
   # abrir o JSON ver o que esta dividindo o que.
-  unidades = list(populacao = "habitantes", pib = "R$ mil correntes"),
+  unidades = list(
+    populacao = "habitantes",
+    pib = "R$ mil correntes",
+    cambio = "R$ por US$, media anual da PTAX de venda"
+  ),
   anos_populacao = sort(unique(den_pop$ano)),
   anos_pib = sort(unique(den_pib$ano)),
   populacao = celulas(den_pop),
-  pib = celulas(den_pib)
+  pib = celulas(den_pib),
+  # [ano, taxa], so dos anos que o PIB alcanca: o cambio vai ate 2026 e nao ha
+  # o que fazer com a taxa de um ano sem PIB.
+  cambio = cambio %>%
+    filter(ano %in% den_pib$ano) %>%
+    arrange(ano) %>%
+    as.matrix() %>%
+    unname()
 )
 
 write_json(denominadores, file.path(out_dir, "denominadores.json"), auto_unbox = TRUE)
 
-cat(sprintf(" - denominadores: populacao %d-%d (sem %s), pib %d-%d, %d municipios\n",
+cat(sprintf(" - denominadores: populacao %d-%d (sem %s), pib %d-%d (cambio %.2f a %.2f), %d municipios\n",
             min(denominadores$anos_populacao), max(denominadores$anos_populacao),
             paste(setdiff(seq(min(denominadores$anos_populacao), max(denominadores$anos_populacao)),
                           denominadores$anos_populacao), collapse = ", "),
             min(denominadores$anos_pib), max(denominadores$anos_pib),
+            min(denominadores$cambio[, 2]), max(denominadores$cambio[, 2]),
             length(denom_municipios)))
 
 dictionary <- list(
