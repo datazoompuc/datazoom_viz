@@ -122,6 +122,12 @@
       subtitle_explore_paises_kg: "Quantidade exportada ({unit}) ao longo do tempo, países selecionados",
       label_explore_paises: "Países (Ctrl/Cmd+clique para vários)",
       label_ranking_scope: "Escopo",
+      label_ranking_pais: "País de destino",
+      ranking_vazio: "Nada exportado com estes filtros, neste ano.",
+      label_ranking_pais_sh4: "País de destino (indisponível em SH4)",
+      ranking_pais_all: "Todos os países",
+      agg_level_sh4_sem_pais: "Produto específico (SH4) — sem filtro de país",
+      title_ranking_pais_sufixo: " — destino: {pais}",
       title_ranking_produtos: "Ranking de produtos exportados",
       title_ranking_produtos_scope: "Ranking de produtos exportados — {scope}",
       subtitle_ranking_produtos: "Valor exportado ({unit}), por produto/categoria",
@@ -289,6 +295,12 @@
       subtitle_explore_paises_kg: "Export quantity ({unit}) over time, selected countries",
       label_explore_paises: "Countries (Ctrl/Cmd+click for multiple)",
       label_ranking_scope: "Scope",
+      label_ranking_pais: "Destination country",
+      ranking_vazio: "Nothing exported under these filters, in this year.",
+      label_ranking_pais_sh4: "Destination country (not available at HS4)",
+      ranking_pais_all: "All countries",
+      agg_level_sh4_sem_pais: "Specific product (HS4) — no country filter",
+      title_ranking_pais_sufixo: " — destination: {pais}",
       title_ranking_produtos: "Ranking of exported products",
       title_ranking_produtos_scope: "Ranking of exported products — {scope}",
       subtitle_ranking_produtos: "Export value ({unit}), by product/category",
@@ -526,6 +538,10 @@
     rankingOrientation: "municipio", // "municipio" | "produto"
     rankingProdutoLevel: "sec", // "sec" | "sh2" | "sh4" — taxonomy ranked when rankingOrientation is "produto" ("all" has no meaning here — there's nothing to rank within a single undifferentiated bucket)
     rankingScope: null, // municipio name, or null = whole state/region (mirrors compositionScope)
+    // Pais de destino como SEGUNDO filtro do Ranking (issue #270). null = todos.
+    // Quando preenchido, as linhas saem do cruzamento municipio x SH2 x pais em
+    // vez dos arquivos de uma dimensao so. Ver linhasDoCruzamento.
+    rankingPais: null,
     trendsAggLevel: "all", // "all" | "sec" | "sh2" — what Tendências is filtered by
     trendsCategory: null, // selected SEC or SH2 category name, used when trendsAggLevel is "sec"/"sh2"
     // Tendências' own axis swap: "municipio" (default, above) shows top-N
@@ -555,6 +571,7 @@
   // Destino: mesma forma dos níveis de produto, buscado sob demanda
   // (1,8 MB — a grade município x país x ano tem só 2,7% de densidade).
   let paisLoadPromise = null;
+  let paisDicPromise = null;
   let compositionPais, productsPais, compositionIndexPais;
   let compositionSecView, compositionSh2View, compositionPaisView; // projetadas na medida corrente
   let compositionPaisRaw, muniCompositionPaisRaw; // crus, para reconstruir ao trocar de medida
@@ -846,15 +863,14 @@
     paisLoadPromise = rememberUntilFailed(Promise.all([
       fetchJson(`${DATA_DIR}/composition_pais.json`),
       fetchJson(`${DATA_DIR}/municipality_composition_pais.json`),
-      fetchJson(`${DATA_DIR}/paises.json`)
-    ]).then(([comp, muniComp, dic]) => {
+      ensurePaisDicLoaded()
+    ]).then(([comp, muniComp]) => {
       // O JSON nomeia os campos pelo que eles são (pais/paises); aqui são
       // remapeados para o nome genérico que todo o resto do app usa para
       // "a dimensão categórica". Duas linhas aqui evitam um ramo paralelo
       // em cada função de render.
       compositionPaisRaw = comp;
       compositionPais = comp.map((r) => ({ produto: r.pais, ano: r.ano, valor: r.valor, kg: r.kg }));
-      productsPais = dic;
       muniCompositionPaisRaw = {
         municipios: muniComp.municipios,
         produtos: muniComp.paises,
@@ -864,6 +880,29 @@
       compositionPaisView = projetarMedida(compositionPais);
     }), () => { paisLoadPromise = null; });
     return paisLoadPromise;
+  }
+
+  // So o dicionario de paises (32 KB), sem os dois arquivos de composicao que
+  // vao junto em ensurePaisLoaded (2,8 MB). O seletor de pais do Ranking
+  // precisa da LISTA antes de alguem escolher um pais, e seria absurdo cobrar
+  // 2,8 MB para popular um <select>. Quem de fato escolhe um pais paga, em
+  // seguida, os 5 MB do cruzamento.
+  function ensurePaisDicLoaded() {
+    if (loadFailed) return suppressedLoad();
+    if (productsPais) return Promise.resolve();
+    if (paisDicPromise) return paisDicPromise;
+    paisDicPromise = rememberUntilFailed(fetchJson(`${DATA_DIR}/paises.json`).then((dic) => {
+      productsPais = dic;
+      // populateRankingPaisSelect() descarta um pais que nao exista na lista.
+      // Quando descarta, a tela no ar foi desenhada com um filtro que nao
+      // existe mais, entao tem que repintar; e a URL nao pode continuar
+      // prometendo esse filtro.
+      const descartou = populateRankingPaisSelect();
+      updateUrl();
+      syncSearchablePickers();
+      if (descartou && state.view === "ranking") render();
+    }), () => { paisDicPromise = null; });
+    return paisDicPromise;
   }
 
   // ---- Product ranking (SH4): lazy-loaded on first visit to that view ----
@@ -925,6 +964,96 @@
     "4202": { pt: "Malas e maletas, incluídas as de toucador e as maletas e …", en: "Trunks, suit-cases, vanity-cases, executive-cases, brief-…" },
     "3006": { pt: "Preparações e artigos farmacêuticos indicados na Nota 4 d…", en: "Pharmaceutical goods specified in note 4 to this chapter" }
   };
+
+  // ---- Cruzamento municipio x SH2 x pais (issue #270) ----
+  //
+  // 173 mil celulas, 4,9 MB (1,6 MB comprimido). So carrega quando alguem
+  // escolhe um pais no Ranking: quem nao usa o filtro nao paga por ele.
+  //
+  // ATENCAO ao formato da celula. Os outros arquivos tem 5 posicoes e
+  // posMedida() devolve 3 ou 4 para elas. Estas tem SEIS:
+  //
+  //     [municipio_idx, produto_idx, pais_idx, ano, valor, kg]
+  //                                             3     4     5
+  //
+  // Usar posMedida() aqui leria o ANO como valor em modo US$. Por isso
+  // posMedidaCruz(), e por isso nada fora daqui toca nas celulas cruas: tudo
+  // sai de linhasDoCruzamento() ja projetado em .valor, que e o contrato que o
+  // resto do app espera (ARQUITETURA.md secao 6).
+  let cruzamento = null;
+  let cruzamentoPromise = null;
+
+  function posMedidaCruz() {
+    return state.medida === "kg" ? 5 : 4;
+  }
+
+  function ensureCruzamentoLoaded() {
+    if (loadFailed) return suppressedLoad();
+    if (cruzamentoPromise) return cruzamentoPromise;
+    cruzamentoPromise = rememberUntilFailed(fetchJson(`${DATA_DIR}/municipality_sh2_pais.json`).then((data) => {
+      cruzamento = data;
+      // O pais guardado na URL pode nao existir neste recorte: nao deixar o
+      // app preso num filtro que nao casa com nada.
+      if (state.rankingPais && !data.paises.includes(state.rankingPais)) {
+        state.rankingPais = null;
+        updateUrl();
+      }
+      populateRankingPaisSelect();
+    }), () => { cruzamentoPromise = null; });
+    return cruzamentoPromise;
+  }
+
+  // A categoria de uma celula, no nivel pedido. SEC sai somando SH2: cada SH2
+  // cai em exatamente uma secao, e o export para se isso deixar de valer.
+  function categoriaDaCelula(data, produtoIdx, level) {
+    if (level === "sec") return data.secoes[data.sec_de_produto[produtoIdx]];
+    return data.produtos[produtoIdx];
+  }
+
+  // Varre o cruzamento aplicando os filtros ativos e agrupa pela dimensao que
+  // esta sendo ranqueada. Uma varredura de 173 mil celulas leva poucos
+  // milissegundos, entao nao ha indice nem cache: menos codigo e nada para
+  // invalidar quando a medida ou o filtro muda.
+  //
+  // Devolve [{ chave, ano, valor }] com a medida JA projetada.
+  function linhasDoCruzamento({ ranquear, level, categoria, municipio, pais, uf }) {
+    if (!cruzamento) return null;
+    const pos = posMedidaCruz();
+    const paisIdx = pais == null ? -1 : cruzamento.paises.indexOf(pais);
+    if (pais != null && paisIdx < 0) return [];
+    const muniIdx = municipio == null ? -1 : cruzamento.municipios.indexOf(municipio);
+    if (municipio != null && muniIdx < 0) return [];
+    // Filtro de UF (escopo "todos os municipios" com um estado selecionado):
+    // um vetor de 450 posicoes resolvido uma vez, em vez de 173 mil consultas
+    // a municipioMeta dentro do laco. Um municipio especifico ja decide
+    // sozinho, dai o else.
+    const ufOk = (!municipio && uf)
+      ? cruzamento.municipios.map((m) => {
+          const meta = municipioMeta.get(m);
+          return !!meta && meta.uf === uf;
+        })
+      : null;
+
+    const acc = new Map();
+    for (const c of cruzamento.cells) {
+      if (paisIdx >= 0 && c[2] !== paisIdx) continue;
+      if (muniIdx >= 0 && c[0] !== muniIdx) continue;
+      if (ufOk && !ufOk[c[0]]) continue;
+      if (categoria != null && categoriaDaCelula(cruzamento, c[1], level) !== categoria) continue;
+
+      // So "municipio" e "produto": a orientacao Paises nao usa o cruzamento
+      // (o ranking ja e de paises, e o filtro de pais fica escondido la).
+      const chave = ranquear === "municipio"
+        ? cruzamento.municipios[c[0]]
+        : categoriaDaCelula(cruzamento, c[1], level);
+
+      const k = chave + "\u0000" + c[3];
+      const atual = acc.get(k);
+      if (atual) atual.valor += c[pos];
+      else acc.set(k, { chave, ano: c[3], valor: c[pos] });
+    }
+    return [...acc.values()];
+  }
 
   function ensureProductRankingLoaded() {
     if (loadFailed) return suppressedLoad();
@@ -1258,6 +1387,121 @@
       state.rankingCategory = items.length ? items[0].value : null;
     }
     select.value = state.rankingCategory || "";
+  }
+
+  // ---- Filtro de pais de destino do Ranking (issue #270) ----
+
+  // A lista sai de paises.json, nao do cruzamento: ela precisa existir ANTES
+  // de alguem escolher um pais, e e justamente a escolha que dispara o
+  // download do cruzamento.
+  // Devolve true quando DESCARTOU o pais escolhido, para quem chamou poder
+  // repintar: a tela que esta no ar foi desenhada com um filtro que acabou de
+  // deixar de existir.
+  function populateRankingPaisSelect() {
+    const select = document.getElementById("ranking-pais-select");
+    if (!select) return false;
+    select.innerHTML = "";
+    const todos = document.createElement("option");
+    todos.value = "";
+    todos.textContent = I18N[state.lang].ranking_pais_all;
+    select.appendChild(todos);
+
+    const items = categoryOptionsFor("pais") || [];
+    for (const { value, label } of items) {
+      const opt = document.createElement("option");
+      opt.value = value;
+      opt.textContent = label;
+      select.appendChild(opt);
+    }
+
+    let descartou = false;
+    if (state.rankingPais && !items.some((i) => i.value === state.rankingPais)) {
+      if (items.length) {
+        // Dicionario carregado e o pais nao esta nele: filtro impossivel
+        // (tipicamente um link antigo). Voltar para "todos" e melhor do que
+        // um ranking vazio sem explicacao.
+        state.rankingPais = null;
+        descartou = true;
+      } else {
+        // Dicionario ainda a caminho: o pais da URL entra como opcao
+        // provisoria, com o nome cru, para o campo nao dizer "Todos os
+        // paises" enquanto o filtro esta de fato ativo.
+        const opt = document.createElement("option");
+        opt.value = state.rankingPais;
+        opt.textContent = state.rankingPais;
+        select.appendChild(opt);
+      }
+    }
+    select.value = state.rankingPais || "";
+    return descartou;
+  }
+
+  // O nivel do Ranking e SH4, em qualquer orientacao? Nao existe cruzamento em
+  // SH4 (ver o cabecalho da secao no export: 2,9 MB), e e isso que o filtro de
+  // pais e o seletor de nivel precisam saber um do outro.
+  function rankingEmSh4() {
+    return state.rankingOrientation === "municipio"
+      ? state.rankingAggLevel === "sh4"
+      : state.rankingOrientation === "produto" && state.rankingProdutoLevel === "sh4";
+  }
+
+  // Mantem o filtro de pais e o seletor de nivel coerentes nos DOIS sentidos,
+  // em vez de deixar o app trocar de nivel calado:
+  //
+  //   pais escolhido  ->  a opcao SH4 fica desabilitada e o rotulo dela diz
+  //                       por que
+  //   nivel em SH4    ->  o campo de pais fica desabilitado e o rotulo dele
+  //                       diz por que
+  //
+  // Isto torna as combinacoes invalidas dificeis de CRIAR, e nada mais. NAO as
+  // torna inalcancaveis: trocando de orientacao se chega nelas assim mesmo,
+  // porque cada orientacao olha para um seletor de nivel diferente. Quem
+  // garante o resultado certo e o portao `!rankingEmSh4()` no despacho do
+  // render — ver renderRanking. Aqui e so a parte que explica na tela.
+  function syncRankingPaisControls() {
+    const t = I18N[state.lang];
+    const group = document.getElementById("ranking-pais-group");
+    const select = document.getElementById("ranking-pais-select");
+    if (!group || !select) return;
+
+    // Escondido na orientacao "Paises", onde o ranking ja e de paises.
+    const mostrar = state.rankingOrientation !== "pais";
+    group.classList.toggle("hidden", !mostrar);
+
+    const sh4 = rankingEmSh4();
+    document.getElementById("label_ranking_pais").textContent =
+      sh4 ? t.label_ranking_pais_sh4 : t.label_ranking_pais;
+    select.disabled = sh4;
+    // comboboxify() esconde o <select> atras de um <input> com este id;
+    // desabilitar so o <select> deixaria o campo digitavel.
+    const combo = document.getElementById("ranking-pais-select-combo");
+    if (combo) combo.disabled = sh4;
+
+    // `&& !sh4`: estando JA em SH4, desabilitar a opcao SH4 seria explicar por
+    // que nao da para escolher o que ja esta escolhido. Quem conta a historia
+    // ali e o rotulo do campo de pais, logo acima.
+    const paisAtivo = !!state.rankingPais && mostrar && !sh4;
+    for (const id of ["ranking-agg-level-select", "ranking-produto-level-select"]) {
+      const el = document.getElementById(id);
+      if (!el) continue;
+      const opt = Array.from(el.options).find((o) => o.value === "sh4");
+      if (!opt) continue;
+      opt.disabled = paisAtivo;
+      opt.textContent = paisAtivo ? t.agg_level_sh4_sem_pais : t.agg_level_sh4;
+    }
+
+    // Os nomes dos paises sao 32 KB, buscados quando o campo aparece.
+    //
+    // O .catch e vazio DE PROPOSITO, e nao onLazyLoadFailed. Ranking e a vista
+    // padrao, entao isto dispara em praticamente todo carregamento do app, e
+    // onLazyLoadFailed liga o loadFailed GLOBAL: uma falha passageira num
+    // arquivo de 32 KB que ninguem pediu derrubaria o proximo recurso que a
+    // pessoa tocasse (SH2, SH4, mapa, Composicao por pais), com uma tela de
+    // erro apontando para o arquivo errado — um que nem chegou a ser pedido.
+    //
+    // Sem o dicionario o campo degrada sozinho: fica so "Todos os paises", que
+    // e o estado inicial de qualquer jeito. Nada mais no app depende dele.
+    if (mostrar && state.view === "ranking") ensurePaisDicLoaded().catch(() => {});
   }
 
   function populateTrendsCategorySelect() {
@@ -1715,6 +1959,7 @@
     const qRankOrientation = params.get("rankorientation");
     const qRankProdutoLevel = params.get("rankprodutolevel");
     const qRankScope = params.get("rankscope");
+    const qRankPais = params.get("rankpais");
     const qTrendsAggLevel = params.get("trendsagglevel");
     const qTrendsCategory = params.get("trendscategory");
     const qTrendsOrientation = params.get("trendsorientation");
@@ -1776,6 +2021,14 @@
     state.rankingOrientation = ORIENTACOES.includes(qRankOrientation) ? qRankOrientation : "municipio";
     state.rankingProdutoLevel = ["sec", "sh2", "sh4"].includes(qRankProdutoLevel) ? qRankProdutoLevel : "sec";
     state.rankingScope = qRankScope && totalsByMunicipio.has(qRankScope) ? qRankScope : null;
+    // Validado quando paises.json chega (populateRankingPaisSelect); o valor
+    // cru fica provisorio, como o de rankingCategory.
+    //
+    // Nao ha limpeza aqui para o caso "SH4 e pais na mesma URL". Quem resolve
+    // e o portao em renderRanking, e por isso o link direto se comporta igual
+    // a quem chega na mesma combinacao clicando: o filtro fica inerte e
+    // rotulado, em vez de ser descartado num caminho e mantido no outro.
+    state.rankingPais = qRankPais || null;
     state.trendsAggLevel = ["all", "sec", "sh2"].includes(qTrendsAggLevel) ? qTrendsAggLevel : "all";
     state.trendsCategory = qTrendsCategory || null;
     state.trendsOrientation = ORIENTACOES.includes(qTrendsOrientation) ? qTrendsOrientation : "municipio";
@@ -1813,6 +2066,7 @@
     params.set("rankorientation", state.rankingOrientation);
     params.set("rankprodutolevel", state.rankingProdutoLevel);
     params.set("rankscope", state.rankingScope || "");
+    params.set("rankpais", state.rankingPais || "");
     params.set("trendsagglevel", state.trendsAggLevel);
     params.set("trendscategory", state.trendsCategory || "");
     params.set("trendsorientation", state.trendsOrientation);
@@ -1994,6 +2248,15 @@
     populateRankingScopeSelect();
     document.getElementById("ranking-scope-select").addEventListener("change", (e) => {
       state.rankingScope = e.target.value || null;
+      updateUrl();
+      render();
+    });
+
+    // ---- Filtro de pais de destino do Ranking (issue #270) ----
+
+    populateRankingPaisSelect();
+    document.getElementById("ranking-pais-select").addEventListener("change", (e) => {
+      state.rankingPais = e.target.value || null;
       updateUrl();
       render();
     });
@@ -2649,12 +2912,14 @@
     populateCompositionScopeSelect();
     populateCompositionProdutoSelect();
     populateRankingScopeSelect();
+    populateRankingPaisSelect();
     populateChangeCategorySelect();
     populateChangeScopeSelect();
     populateExploreMunisSelect();
     populateTrendsScopeSelect();
     populateExploreScopeSelect();
     populateExploreProdutosSelect();
+    syncRankingPaisControls();
 
     const rankingFilterLabel = currentRankingFilterLabel();
     const trendsFilterLabel = currentTrendsFilterLabel();
@@ -2697,6 +2962,14 @@
         () => exploreFilterLabel ? t.title_explore_category.replace("{categoria}", exploreFilterLabel) : t.title_explore),
       map: t[`title_map_${state.mapMode}`]
     };
+    // O pais de destino entra como sufixo, nao como familia nova de chaves de
+    // titulo: ele e ortogonal a orientacao e ao nivel, entao uma chave por
+    // combinacao seriam varios titulos novos dizendo a mesma coisa.
+    // As mesmas duas condicoes do despacho em renderRanking: o titulo so
+    // anuncia o destino quando o filtro de fato filtrou.
+    if (state.rankingPais && state.rankingOrientation !== "pais" && !rankingEmSh4()) {
+      titles.ranking += t.title_ranking_pais_sufixo.replace("{pais}", categoryLabelFor("pais", state.rankingPais));
+    }
     const subtitles = {
       ranking: state.rankingOrientation === "pais" ? tMedida("subtitle_ranking_paises") : (state.rankingOrientation === "produto" ? tMedida("subtitle_ranking_produtos") : tMedida("subtitle_ranking")),
       composition: state.compositionOrientation === "estado"
@@ -2756,6 +3029,28 @@
       return;
     }
 
+    // Filtro de pais ativo: as linhas saem do cruzamento, nao dos arquivos de
+    // uma dimensao so. Vem antes do despacho por nivel porque vale para
+    // "all", "sec" e "sh2" igualmente.
+    //
+    // O `!rankingEmSh4()` nao e redundante com os controles que se
+    // desabilitam. Desabilitar impede CRIAR a combinacao, nao CHEGAR nela:
+    // escolher SH4 em Municipios (campo de pais desabilitado), trocar para
+    // Produtos (onde o nivel e outro, e o campo libera), escolher um pais e
+    // voltar deixa as duas coisas ligadas. Sem este portao o app ranqueava o
+    // total exportado para o pais enquanto o titulo anunciava o SH4
+    // escolhido: numero errado com rotulo confiante, que e o pior jeito de
+    // errar num grafico.
+    //
+    // Aqui o filtro de pais fica inerte, que e exatamente o que o campo
+    // desabilitado e o rotulo "indisponivel em SH4" ja dizem na tela. Trocar
+    // o nivel de volta para SEC ou SH2 traz o filtro de volta sem o usuario
+    // ter perdido a escolha.
+    if (state.rankingPais && !rankingEmSh4()) {
+      renderRankingCruzado(t);
+      return;
+    }
+
     if (state.rankingAggLevel === "sh4" && state.rankingProduct) {
       renderRankingByProduct(t);
       return;
@@ -2806,6 +3101,7 @@
       .filter((r) => !state.uf || (municipioMeta.get(r.municipio) && municipioMeta.get(r.municipio).uf === state.uf))
       .map((r) => ({ municipio: r.municipio, valor: r.valor }))
       .sort((a, b) => b.valor - a.valor);
+    if (!rows.length) { mostrarRankingVazio(); return; }
     const top = rows.slice(0, TOP_N);
     const maxVal = top.length ? top[0].valor : 1;
 
@@ -2825,8 +3121,7 @@
   // always-available cross-product totals.
   function renderRankingByProduct(t) {
     if (!productRanking) {
-      document.getElementById(RANKING_IDS.rows).innerHTML = `<div class="prodrank-loading">${loadingMarkup()}</div>`;
-      document.getElementById("region-total-label").textContent = "";
+      mostrarCarregandoRanking();
       ensureProductRankingLoaded().then(() => {
         if (state.view === "ranking" && state.rankingAggLevel === "sh4" && state.rankingProduct) render();
       }).catch(onLazyLoadFailed);
@@ -2847,8 +3142,7 @@
   function renderRankingByCategory(t, level) {
     const index = compositionIndexFor(level);
     if (!index) {
-      document.getElementById(RANKING_IDS.rows).innerHTML = `<div class="prodrank-loading">${loadingMarkup()}</div>`;
-      document.getElementById("region-total-label").textContent = "";
+      mostrarCarregandoRanking();
       ensureSh2Loaded().then(() => {
         populateRankingCategorySelect();
         if (state.view === "ranking" && state.rankingAggLevel === level) render();
@@ -2876,6 +3170,14 @@
       renderRankingProdutosCategoria(t, "pais");
       return;
     }
+    // Mesmo portao da orientacao Municipios, pelo mesmo motivo — ver
+    // renderRanking. Aqui o estrago seria outro e igualmente calado:
+    // categoryDictFor("sh4") devolve o dicionario de SEC, entao o ranking
+    // sairia rotulado com nomes de secao enquanto o seletor diz SH4.
+    if (state.rankingPais && !rankingEmSh4()) {
+      renderRankingProdutosCruzado(t);
+      return;
+    }
     if (state.rankingProdutoLevel === "sh4") {
       renderRankingProdutosSh4(t);
       return;
@@ -2886,8 +3188,7 @@
   function renderRankingProdutosCategoria(t, level) {
     const index = compositionIndexFor(level);
     if (isLazyLevel(level) && !index) {
-      document.getElementById(RANKING_IDS.rows).innerHTML = `<div class="prodrank-loading">${loadingMarkup()}</div>`;
-      document.getElementById("region-total-label").textContent = "";
+      mostrarCarregandoRanking();
       ensureLevelLoaded(level).then(() => {
         if (state.view === "ranking" && nivelCategoria(state.rankingOrientation, state.rankingProdutoLevel) === level) render();
       }).catch(onLazyLoadFailed);
@@ -2901,8 +3202,7 @@
 
   function renderRankingProdutosSh4(t) {
     if (!productRanking) {
-      document.getElementById(RANKING_IDS.rows).innerHTML = `<div class="prodrank-loading">${loadingMarkup()}</div>`;
-      document.getElementById("region-total-label").textContent = "";
+      mostrarCarregandoRanking();
       ensureProductRankingLoaded().then(() => {
         if (state.view === "ranking" && state.rankingOrientation === "produto" && state.rankingProdutoLevel === "sh4") render();
       }).catch(onLazyLoadFailed);
@@ -2944,17 +3244,140 @@
     return result;
   }
 
+  // ---- Ranking cruzado por pais de destino (issue #270) ----
+
+  // Um ranking sem linha nenhuma e um resultado legitimo, nao um erro: a
+  // combinacao pedida simplesmente nao existe naquele ano.
+  //
+  // A frase nao sugere o que fazer ("tente outro ano, outro pais") porque esta
+  // funcao serve tambem os filtros antigos, inclusive o nivel SH4, onde o
+  // campo de pais esta desabilitado. Conselho que a interface nao deixa seguir
+  // e pior do que conselho nenhum. Antes do filtro de
+  // pais isso era raro (uma categoria que ninguem na regiao exporta); cruzar
+  // categoria com pais torna comum — acucar para a China, por exemplo, nao
+  // existe em 2015. Sem esta linha o painel fica em branco e nada explica por
+  // que.
+  function mostrarRankingVazio() {
+    document.getElementById(RANKING_IDS.rows).innerHTML =
+      `<div class="rank-vazio">${I18N[state.lang].ranking_vazio}</div>`;
+    document.getElementById("region-total-label").textContent = "";
+  }
+
+  function mostrarCarregandoRanking() {
+    document.getElementById(RANKING_IDS.rows).innerHTML = `<div class="prodrank-loading">${loadingMarkup()}</div>`;
+    document.getElementById("region-total-label").textContent = "";
+  }
+
+  // Garante o que os dois renders cruzados precisam antes de consultar:
+  //
+  //   - o dicionario do nivel, quando ha categoria a escolher. O cruzamento
+  //     so carrega os nomes em portugues; rotulo em ingles e categoria padrao
+  //     saem de products_sec/sh2.json, e o do SH2 e carga tardia (so chega
+  //     aqui por link direto — escolher SH2 na interface ja o teria pedido).
+  //   - o cruzamento em si.
+  //
+  // Devolve true quando pode seguir, false quando ja mostrou o estado de
+  // carregando e agendou um novo render.
+  // ATENCAO as guardas dos .then: elas NAO podem perguntar por
+  // state.rankingPais.
+  //
+  // Um `?rankpais=` que nao existe (um link antigo, ou so a caixa errada em
+  // "china") sobrevive ao initState de proposito, porque o dicionario de
+  // paises ainda nao chegou para validar. Entao: o render pinta "Carregando",
+  // paises.json chega primeiro, populateRankingPaisSelect nao acha o nome e
+  // zera state.rankingPais, e quando o cruzamento enfim chega a guarda
+  // `&& state.rankingPais` ja e falsa. O render nunca acontece e a tela fica
+  // em "Carregando" para sempre, sem erro e sem botao de tentar de novo.
+  //
+  // A pergunta certa e so "o usuario ainda esta nesta tela?". Se o filtro caiu
+  // enquanto o arquivo vinha, o render sem filtro e exatamente o que tem que
+  // aparecer.
+  function cruzamentoPronto(level, precisaDicionario) {
+    if (precisaDicionario && !categoryOptionsFor(level)) {
+      mostrarCarregandoRanking();
+      ensureLevelLoaded(level).then(() => {
+        populateRankingCategorySelect();
+        if (state.view === "ranking") render();
+      }).catch(onLazyLoadFailed);
+      return false;
+    }
+    if (!cruzamento) {
+      mostrarCarregandoRanking();
+      ensureCruzamentoLoaded().then(() => {
+        if (state.view === "ranking") render();
+      }).catch(onLazyLoadFailed);
+      return false;
+    }
+    return true;
+  }
+
+  // Orientacao "Municipios" com um pais escolhido: ranqueia municipios pelo
+  // que exportam PARA aquele pais, respeitando o filtro de categoria que a
+  // tela ja tinha. O resto (filtro de UF, ano, top-N, total) e o mesmo
+  // renderRankingFromRows dos outros filtros.
+  function renderRankingCruzado(t) {
+    const level = state.rankingAggLevel;
+    const precisaCategoria = level === "sec" || level === "sh2";
+    if (!cruzamentoPronto(level, precisaCategoria)) return;
+
+    const opcoes = precisaCategoria ? categoryOptionsFor(level) : null;
+    if (precisaCategoria && (!state.rankingCategory || !opcoes.some((i) => i.value === state.rankingCategory))) {
+      populateRankingCategorySelect();
+    }
+
+    const linhas = linhasDoCruzamento({
+      ranquear: "municipio",
+      level,
+      categoria: precisaCategoria ? state.rankingCategory : null,
+      pais: state.rankingPais
+    });
+    renderRankingFromRows(t, linhas.map((r) => ({ municipio: r.chave, ano: r.ano, valor: r.valor })));
+  }
+
+  // Orientacao "Produtos" com um pais escolhido: ranqueia categorias pelo que
+  // o escopo exporta PARA aquele pais. O escopo tem a mesma precedencia de
+  // sempre (municipio > estado > regiao), aqui aplicada dentro da consulta ao
+  // cruzamento em vez de em scopeCompositionRows.
+  function renderRankingProdutosCruzado(t) {
+    const level = state.rankingProdutoLevel; // "sec" | "sh2" — SH4 nao chega aqui
+    if (!cruzamentoPronto(level, true)) return;
+
+    const rows = linhasDoCruzamento({
+      ranquear: "produto",
+      level,
+      pais: state.rankingPais,
+      municipio: state.rankingScope,
+      uf: state.uf
+    })
+      .filter((r) => r.ano === state.year)
+      .map((r) => ({ produto: r.chave, valor: r.valor }))
+      .sort((a, b) => b.valor - a.valor);
+
+    // true: o total tem que ser a soma destas linhas, nunca o total da regiao
+    // precomputado — que e de todos os paises.
+    renderRankingProdutoRows(t, rows,
+      (r) => categoryShortLabelFor(level, r.produto),
+      (r) => categoryLabelFor(level, r.produto),
+      true);
+  }
+
   // Shared tail for both produto-orientation branches above: rows are
   // already filtered to the current year and sorted — slice top-N, show
   // the scope's own total (region-wide precomputed total when nothing
   // narrows the scope, otherwise the filtered rows' own sum — same
   // convention the municipio-orientation branches already use for a
   // uf-filtered ranking), and render.
-  function renderRankingProdutoRows(t, rows, shortLabelFor, fullLabelFor) {
+  //
+  // totalDasLinhas força a segunda forma. O filtro de país (issue #270) precisa
+  // dela mesmo sem escopo nenhum: o total da região é de todos os países, e
+  // mostrá-lo ao lado de um ranking filtrado por um só seria dizer que as
+  // linhas somam muito menos do que o total que está escrito ali.
+  function renderRankingProdutoRows(t, rows, shortLabelFor, fullLabelFor, totalDasLinhas = false) {
+    if (!rows.length) { mostrarRankingVazio(); return; }
     const top = rows.slice(0, TOP_N);
     const maxVal = top.length ? top[0].valor : 1;
 
-    if (!state.rankingScope && !state.uf) {
+    if (!totalDasLinhas && !state.rankingScope && !state.uf) {
       const regionTotal = regionTotalByYear.get(state.year);
       document.getElementById("region-total-label").innerHTML =
         regionTotal != null ? t.region_total_prefix + "<b>" + fmtAbbrev(regionTotal) + "</b>" : "";
@@ -4446,7 +4869,7 @@
   // that still work exactly as before.
   //
   // The panel is laid out in normal flow rather than absolutely positioned:
-  // .menucol is itself a scroll container (overflow-y: auto), which would
+  // .menucol-conteudo is itself a scroll container (overflow-y: auto), which would
   // clip a floating panel near the bottom of the sidebar.
 
   const comboboxes = [];
@@ -4661,7 +5084,8 @@
     "change-scope-select", "composition-scope-select", "ranking-scope-select",
     "trends-scope-select", "explore-scope-select",
     "change-category-select", "composition-produto-select",
-    "ranking-category-select", "trends-category-select", "explore-category-select"
+    "ranking-category-select", "trends-category-select", "explore-category-select",
+    "ranking-pais-select"
   ];
   const FILTER_SELECT_IDS = ["explore-munis-select", "explore-produtos-select"];
 
