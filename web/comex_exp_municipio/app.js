@@ -123,11 +123,14 @@
       label_explore_paises: "Países (Ctrl/Cmd+clique para vários)",
       label_ranking_scope: "Escopo",
       label_ranking_pais: "País de destino",
+      label_ranking_pais_nivel: "Filtrar por produto",
+      label_ranking_pais_categoria: "Categoria",
       ranking_vazio: "Nada exportado com estes filtros, neste ano.",
       label_ranking_pais_sh4: "País de destino (indisponível em SH4)",
       ranking_pais_all: "Todos os países",
       agg_level_sh4_sem_pais: "Produto específico (SH4) — sem filtro de país",
       title_ranking_pais_sufixo: " — destino: {pais}",
+      title_ranking_pais_categoria_sufixo: " — {categoria}",
       title_ranking_produtos: "Ranking de produtos exportados",
       title_ranking_produtos_scope: "Ranking de produtos exportados — {scope}",
       subtitle_ranking_produtos: "Valor exportado ({unit}), por produto/categoria",
@@ -304,11 +307,14 @@
       label_explore_paises: "Countries (Ctrl/Cmd+click for multiple)",
       label_ranking_scope: "Scope",
       label_ranking_pais: "Destination country",
+      label_ranking_pais_nivel: "Filter by product",
+      label_ranking_pais_categoria: "Category",
       ranking_vazio: "Nothing exported under these filters, in this year.",
       label_ranking_pais_sh4: "Destination country (not available at HS4)",
       ranking_pais_all: "All countries",
       agg_level_sh4_sem_pais: "Specific product (HS4) — no country filter",
       title_ranking_pais_sufixo: " — destination: {pais}",
+      title_ranking_pais_categoria_sufixo: " — {categoria}",
       title_ranking_produtos: "Ranking of exported products",
       title_ranking_produtos_scope: "Ranking of exported products — {scope}",
       subtitle_ranking_produtos: "Export value ({unit}), by product/category",
@@ -577,6 +583,13 @@
     // Quando preenchido, as linhas saem do cruzamento municipio x SH2 x pais em
     // vez dos arquivos de uma dimensao so. Ver linhasDoCruzamento.
     rankingPais: null,
+    // Filtro de produto da orientacao PAISES, que e o terceiro cruzamento da
+    // issue #270: ranqueia paises filtrando por municipio (o escopo) e por
+    // produto (daqui). Estado proprio, separado de rankingProdutoLevel, para
+    // trocar de orientacao nao mexer no nivel que a outra lembrava. "all"
+    // mantem o comportamento antigo e nao baixa o cruzamento.
+    rankingPaisNivel: "all", // "all" | "sec" | "sh2" — SH4 nao tem cruzamento
+    rankingPaisCategoria: null,
     trendsAggLevel: "all", // "all" | "sec" | "sh2" — what Tendências is filtered by
     trendsCategory: null, // selected SEC or SH2 category name, used when trendsAggLevel is "sec"/"sh2"
     // Tendências' own axis swap: "municipio" (default, above) shows top-N
@@ -1266,11 +1279,10 @@
       if (ufOk && !ufOk[c[0]]) continue;
       if (categoria != null && categoriaDaCelula(cruzamento, c[1], level) !== categoria) continue;
 
-      // So "municipio" e "produto": a orientacao Paises nao usa o cruzamento
-      // (o ranking ja e de paises, e o filtro de pais fica escondido la).
-      const chave = ranquear === "municipio"
-        ? cruzamento.municipios[c[0]]
-        : categoriaDaCelula(cruzamento, c[1], level);
+      let chave;
+      if (ranquear === "municipio") chave = cruzamento.municipios[c[0]];
+      else if (ranquear === "pais") chave = cruzamento.paises[c[2]];
+      else chave = categoriaDaCelula(cruzamento, c[1], level);
 
       const k = chave + "\u0000" + c[3];
       const atual = acc.get(k);
@@ -1663,6 +1675,38 @@
     }
     select.value = state.rankingPais || "";
     return descartou;
+  }
+
+  function populateRankingPaisCategoriaSelect() {
+    const select = document.getElementById("ranking-pais-categoria-select");
+    if (!select) return;
+    const nivel = state.rankingPaisNivel;
+    select.innerHTML = "";
+    if (nivel !== "sec" && nivel !== "sh2") return;
+    const items = categoryOptionsFor(nivel);
+    if (!items) return;  // SH2 ainda carregando; quem chama de novo e o render
+    for (const { value, label } of items) {
+      const opt = document.createElement("option");
+      opt.value = value;
+      opt.textContent = label;
+      select.appendChild(opt);
+    }
+    if (!state.rankingPaisCategoria || !items.some((i) => i.value === state.rankingPaisCategoria)) {
+      state.rankingPaisCategoria = items.length ? items[0].value : null;
+    }
+    select.value = state.rankingPaisCategoria || "";
+  }
+
+  // O filtro de produto da orientacao Paises so existe nela: nas outras duas
+  // quem filtra por categoria e o seletor de nivel do proprio grupo.
+  function syncRankingPaisFiltro() {
+    const grupo = document.getElementById("ranking-pais-filtro-group");
+    if (!grupo) return;
+    grupo.classList.toggle("hidden", state.rankingOrientation !== "pais");
+    document.getElementById("ranking-pais-nivel-select").value = state.rankingPaisNivel;
+    document.getElementById("ranking-pais-categoria-group")
+      .classList.toggle("hidden", state.rankingPaisNivel === "all");
+    populateRankingPaisCategoriaSelect();
   }
 
   // O nivel do Ranking e SH4, em qualquer orientacao? Nao existe cruzamento em
@@ -2189,6 +2233,8 @@
     const qRankProdutoLevel = params.get("rankprodutolevel");
     const qRankScope = params.get("rankscope");
     const qRankPais = params.get("rankpais");
+    const qRankPaisNivel = params.get("rankpaisnivel");
+    const qRankPaisCategoria = params.get("rankpaiscategoria");
     const qTrendsAggLevel = params.get("trendsagglevel");
     const qTrendsCategory = params.get("trendscategory");
     const qTrendsOrientation = params.get("trendsorientation");
@@ -2258,6 +2304,9 @@
     // a quem chega na mesma combinacao clicando: o filtro fica inerte e
     // rotulado, em vez de ser descartado num caminho e mantido no outro.
     state.rankingPais = qRankPais || null;
+    state.rankingPaisNivel = ["all", "sec", "sh2"].includes(qRankPaisNivel) ? qRankPaisNivel : "all";
+    // Validada quando a taxonomia do nivel chega, como rankingCategory.
+    state.rankingPaisCategoria = qRankPaisCategoria || null;
     state.trendsAggLevel = ["all", "sec", "sh2"].includes(qTrendsAggLevel) ? qTrendsAggLevel : "all";
     state.trendsCategory = qTrendsCategory || null;
     state.trendsOrientation = ORIENTACOES.includes(qTrendsOrientation) ? qTrendsOrientation : "municipio";
@@ -2296,6 +2345,8 @@
     params.set("rankprodutolevel", state.rankingProdutoLevel);
     params.set("rankscope", state.rankingScope || "");
     params.set("rankpais", state.rankingPais || "");
+    params.set("rankpaisnivel", state.rankingPaisNivel);
+    params.set("rankpaiscategoria", state.rankingPaisCategoria || "");
     params.set("trendsagglevel", state.trendsAggLevel);
     params.set("trendscategory", state.trendsCategory || "");
     params.set("trendsorientation", state.trendsOrientation);
@@ -2488,6 +2539,19 @@
     populateRankingPaisSelect();
     document.getElementById("ranking-pais-select").addEventListener("change", (e) => {
       state.rankingPais = e.target.value || null;
+      updateUrl();
+      render();
+    });
+
+    document.getElementById("ranking-pais-nivel-select").addEventListener("change", (e) => {
+      state.rankingPaisNivel = e.target.value;
+      // Nivel novo, taxonomia nova: a categoria antiga pode nao existir nela.
+      state.rankingPaisCategoria = null;
+      updateUrl();
+      render();
+    });
+    document.getElementById("ranking-pais-categoria-select").addEventListener("change", (e) => {
+      state.rankingPaisCategoria = e.target.value || null;
       updateUrl();
       render();
     });
@@ -3168,6 +3232,7 @@
     setAggOptionLabels("composition-agg-select");
     setAggOptionLabels("ranking-agg-level-select");
     setAggOptionLabels("ranking-produto-level-select");
+    setAggOptionLabels("ranking-pais-nivel-select");
     setAggOptionLabels("trends-agg-level-select");
     setAggOptionLabels("explore-agg-level-select");
     setAggOptionLabels("change-agg-level-select");
@@ -3181,6 +3246,8 @@
     document.getElementById("ranking-orientation-pais").textContent = t.ranking_orientation_pais;
     document.getElementById("label_ranking_produto_level").textContent = t.label_agg_level;
     document.getElementById("label_ranking_scope").textContent = t.label_ranking_scope;
+    document.getElementById("label_ranking_pais_nivel").textContent = t.label_ranking_pais_nivel;
+    document.getElementById("label_ranking_pais_categoria").textContent = t.label_ranking_pais_categoria;
 
     // Repopulate the picker(s) too — option labels are language-specific.
     if (productRanking) populateRankingProductPicker(); else populateCuratedSelect();
@@ -3198,6 +3265,7 @@
     populateExploreScopeSelect();
     populateExploreProdutosSelect();
     syncRankingPaisControls();
+    syncRankingPaisFiltro();
 
     const rankingFilterLabel = currentRankingFilterLabel();
     const trendsFilterLabel = currentTrendsFilterLabel();
@@ -3247,6 +3315,11 @@
     // anuncia o destino quando o filtro de fato filtrou.
     if (state.rankingPais && state.rankingOrientation !== "pais" && !rankingEmSh4()) {
       titles.ranking += t.title_ranking_pais_sufixo.replace("{pais}", categoryLabelFor("pais", state.rankingPais));
+    }
+    // E, na orientacao Paises, por qual produto eles estao filtrados.
+    if (state.rankingOrientation === "pais" && state.rankingPaisNivel !== "all" && state.rankingPaisCategoria) {
+      titles.ranking += t.title_ranking_pais_categoria_sufixo
+        .replace("{categoria}", categoryLabelFor(state.rankingPaisNivel, state.rankingPaisCategoria));
     }
     const subtitles = {
       ranking: state.rankingOrientation === "pais" ? tMedida("subtitle_ranking_paises") : (state.rankingOrientation === "produto" ? tMedida("subtitle_ranking_produtos") : tMedida("subtitle_ranking")),
@@ -3462,6 +3535,10 @@
   function renderRankingProdutos(t) {
     const nivel = nivelCategoria(state.rankingOrientation, state.rankingProdutoLevel);
     if (nivel === "pais") {
+      // Com um produto escolhido, o ranking de paises sai do cruzamento; em
+      // "todos os produtos" ele continua saindo do arquivo de uma dimensao
+      // so, e nada e baixado.
+      if (state.rankingPaisNivel !== "all") { renderRankingPaisesCruzado(t); return; }
       renderRankingProdutosCategoria(t, "pais");
       return;
     }
@@ -3716,6 +3793,51 @@
     renderRankingProdutoRows(t, rows,
       (r) => categoryShortLabelFor(level, r.produto),
       (r) => categoryLabelFor(level, r.produto),
+      true);
+  }
+
+  // Terceiro cruzamento da issue #270: ranqueia PAISES filtrando por municipio
+  // (o escopo) e por produto (o filtro proprio desta orientacao). Os outros
+  // dois sentidos saem de renderRankingCruzado e renderRankingProdutosCruzado,
+  // e os tres usam o mesmo arquivo.
+  function renderRankingPaisesCruzado(t) {
+    const level = state.rankingPaisNivel; // "sec" | "sh2"
+
+    // Os rotulos dos paises vem de paises.json, que nesta orientacao ninguem
+    // mais busca: syncRankingPaisControls so o pede quando o campo de pais
+    // aparece, e aqui ele esta escondido. Sem isto o ranking sairia com os
+    // nomes em portugues mesmo no ingles.
+    if (!productsPais) {
+      mostrarCarregandoRanking();
+      ensurePaisDicLoaded().then(() => {
+        if (state.view === "ranking") render();
+      }).catch(onLazyLoadFailed);
+      return;
+    }
+
+    if (!cruzamentoPronto(level, true)) return;
+
+    const opcoes = categoryOptionsFor(level);
+    if (!state.rankingPaisCategoria || !opcoes.some((i) => i.value === state.rankingPaisCategoria)) {
+      populateRankingPaisCategoriaSelect();
+    }
+
+    const rows = linhasDoCruzamento({
+      ranquear: "pais",
+      level,
+      categoria: state.rankingPaisCategoria,
+      municipio: state.rankingScope,
+      uf: state.uf
+    })
+      .filter((r) => r.ano === state.year)
+      .map((r) => ({ produto: r.chave, valor: r.valor }))
+      .sort((a, b) => b.valor - a.valor);
+
+    // true pelo mesmo motivo dos outros cruzados: o total precomputado da
+    // regiao e de todos os produtos.
+    renderRankingProdutoRows(t, rows,
+      (r) => categoryShortLabelFor("pais", r.produto),
+      (r) => categoryLabelFor("pais", r.produto),
       true);
   }
 

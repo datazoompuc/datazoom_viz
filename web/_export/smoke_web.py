@@ -206,6 +206,14 @@ def casos_comex():
         ("produto/China/PA", "rankorientation=produto&rankpais=China&state=PA"),
         ("produto/China/Parauapebas",
          "rankorientation=produto&rankpais=China&rankscope=Parauapebas+-+PA"),
+        # Terceiro cruzamento da issue: ranking de PAÍSES filtrado por produto
+        # e município. "Produtos minerais" não tem acento, então volta igual
+        # na comparação de params_ignorados.
+        ("paises/sem filtro", "rankorientation=pais"),
+        ("paises/por SEC", "rankorientation=pais&rankpaisnivel=sec&rankpaiscategoria=Produtos+minerais"),
+        ("paises/por SEC/Parauapebas",
+         "rankorientation=pais&rankpaisnivel=sec&rankpaiscategoria=Produtos+minerais&rankscope=Parauapebas+-+PA"),
+        ("paises/por SH2", "rankorientation=pais&rankpaisnivel=sh2"),
     ]
     # Modo embutido, que a página do site usa. Esconde marca, logo e seletor de
     # idioma, então o risco é esconder demais e sobrar um app sem gráfico.
