@@ -256,6 +256,42 @@ def casos_comex():
             "normaliza_extra": {"rankpais"},
         })
 
+    # Medida "por habitante" (per capita). Grupo próprio, com a medida fixa na
+    # query em vez de multiplicada pelas duas: o que interessa aqui é que cada
+    # tela produza algo diferente da outra e do absoluto, não dólar contra
+    # quilo.
+    #
+    # O caso "ranking/absoluto" existe só para o "por habitante" ter com o que
+    # diferir: se os dois saírem iguais, o denominador não chegou aos dados.
+    relativas = [
+        ("ranking/absoluto", "view=ranking&medida=valor"),
+        ("ranking/por habitante", "view=ranking&medida=percapita"),
+        ("ranking/por habitante/MT", "view=ranking&medida=percapita&state=MT"),
+        ("ranking/por habitante/produtos", "view=ranking&medida=percapita&rankorientation=produto"),
+        ("tendencias/por habitante", "view=trends&medida=percapita"),
+        ("explorar/por habitante", "view=explore&medida=percapita"),
+        ("variacao/por habitante", "view=change&medida=percapita&yeara=2015&yearb=2022"),
+    ]
+    for nome, q in relativas:
+        casos.append({"nome": f"Por habitante/{nome}", "grupo": "Por habitante",
+                      "query": f"lang=pt&year=2015&{q}"})
+
+    # 2023 não tem população: o IBGE não estimou no ano do Censo. A tela diz
+    # isso em vez de desenhar zero, então cai no estado de vazio da sonda.
+    casos.append({
+        "nome": "Por habitante/2023 sem populacao",
+        "query": "lang=pt&year=2023&view=ranking&medida=percapita",
+    })
+
+    # A Composição não define a medida (ela empilha estados, e somar valores já
+    # divididos por populações diferentes soma razões). O app cai para valor, e
+    # por isso `medida` não volta como foi pedida.
+    casos.append({
+        "nome": "Por habitante/Composicao cai para valor",
+        "query": "lang=pt&year=2015&view=composition&medida=percapita",
+        "normaliza_extra": {"medida"},
+    })
+
     return casos
 
 

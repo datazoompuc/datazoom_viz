@@ -3458,18 +3458,57 @@
   // denominador. Devolve true quando pode desenhar; quando nao pode, ja pintou
   // o estado certo (carregando, ou a explicacao do ano sem denominador) e
   // agendou o render seguinte.
+  function denominadorCarregado(mostrarCarregando) {
+    if (!medidaRelativa() || denominadores) return true;
+    mostrarCarregando();
+    ensureDenominadoresLoaded().then(() => render()).catch(onLazyLoadFailed);
+    return false;
+  }
+
+  // Idioma comum das telas que desenham linhas de HTML num container proprio.
+  // NAO serve para o Explorar: la o container guarda o <svg>, e sobrescrever
+  // o innerHTML dele apaga o grafico de vez.
+  function carregandoNoContainer(containerId) {
+    return () => {
+      document.getElementById(containerId).innerHTML =
+        `<div class="prodrank-loading">${loadingMarkup()}</div>`;
+    };
+  }
+
   function denominadorPronto(idsRows, aviso) {
-    if (!medidaRelativa()) return true;
-    if (!denominadores) {
-      document.getElementById(idsRows).innerHTML = `<div class="prodrank-loading">${loadingMarkup()}</div>`;
-      ensureDenominadoresLoaded().then(() => render()).catch(onLazyLoadFailed);
-      return false;
-    }
-    if (anoSemDenominador(state.year)) {
+    if (!denominadorCarregado(carregandoNoContainer(idsRows))) return false;
+    if (medidaRelativa() && anoSemDenominador(state.year)) {
       aviso();
       return false;
     }
     return true;
+  }
+
+  // Converte um dataSource de serie (chave -> Map(ano -> valor)) para per
+  // capita. `popDaChave(chave, ano)` diz de onde vem o denominador: na
+  // orientacao municipio a propria chave e a entidade; nas outras todas as
+  // chaves dividem pelo MESMO denominador, o do escopo.
+  //
+  // Ano sem denominador e OMITIDO, nunca zerado. Zerar desenharia uma queda a
+  // zero em 2023 que nao aconteceu, e numa sparkline isso e indistinguivel de
+  // um colapso de verdade.
+  //
+  // Normalizar o dataSource inteiro, e nao so o que vai ser desenhado, e
+  // deliberado: computeTrendMunicipalities e topKeysByTotal escolhem o top-N
+  // somando a serie, entao eles passam a escolher por per capita, que e o que
+  // a tela promete.
+  function normalizaDataSource(dataSource, popDaChave) {
+    if (!medidaRelativa() || !dataSource) return dataSource;
+    const out = new Map();
+    for (const [chave, anos] of dataSource) {
+      const m = new Map();
+      for (const [ano, valor] of anos) {
+        const pop = popDaChave(chave, ano);
+        if (pop) m.set(ano, valor / pop);
+      }
+      if (m.size) out.set(chave, m);
+    }
+    return out;
   }
 
   function mostrarRankingSemDenominador() {
@@ -4178,9 +4217,23 @@
     return ((value - domain.min) / (domain.max - domain.min)) * 100;
   }
 
+  function mostrarMudancaSemDenominador(ano) {
+    document.getElementById("change-rows").innerHTML =
+      `<div class="rank-vazio">${I18N[state.lang].medida_percapita_sem_ano.replace("{ano}", ano)}</div>`;
+  }
+
   function renderChange() {
     document.getElementById("change-legend-a-label").textContent = state.yearA;
     document.getElementById("change-legend-b-label").textContent = state.yearB;
+
+    if (!denominadorCarregado(carregandoNoContainer("change-rows"))) return;
+    // A Variacao compara DOIS anos, entao basta um deles sem denominador para
+    // o indicador nao existir. Sem esta guarda o ano sem populacao entraria
+    // como zero e viraria "caiu 100%".
+    if (medidaRelativa()) {
+      const vazio = [state.yearA, state.yearB].find((a) => anoSemDenominador(a));
+      if (vazio) { mostrarMudancaSemDenominador(vazio); return; }
+    }
 
     // Axis swap: instead of comparing municípios for one product/category,
     // compare product categories for one município/state — see
@@ -4190,7 +4243,7 @@
       return;
     }
 
-    const dataSource = changeDataSource();
+    const dataSource = normalizaDataSource(changeDataSource(), (municipio, ano) => popDe(municipio, ano));
     if (!dataSource) {
       document.getElementById("change-rows").innerHTML = `<div class="prodrank-loading">${loadingMarkup()}</div>`;
       const level = state.changeAggLevel;
@@ -4231,13 +4284,20 @@
   // category instead of by year.
   function computeChangeProdutoRows(level, scope, uf, yearA, yearB) {
     const scopeRows = scopeCompositionRows(level, scope, uf);
+    // Um escopo so, entao o denominador e o mesmo para todas as categorias.
+    // Mas ele MUDA entre os dois anos, e e justamente essa mudanca que faz a
+    // variacao per capita diferir da absoluta: um municipio pode exportar mais
+    // e exportar menos por habitante.
+    const popA = medidaRelativa() ? popDoEscopo(scope, uf, yearA) : 1;
+    const popB = medidaRelativa() ? popDoEscopo(scope, uf, yearB) : 1;
+    if (!popA || !popB) return [];
     const byProduto = new Map(); // produto -> {valueA, valueB}
     for (const r of scopeRows) {
       if (r.ano !== yearA && r.ano !== yearB) continue;
       if (!byProduto.has(r.produto)) byProduto.set(r.produto, { valueA: 0, valueB: 0 });
       const entry = byProduto.get(r.produto);
-      if (r.ano === yearA) entry.valueA += r.valor;
-      else entry.valueB += r.valor;
+      if (r.ano === yearA) entry.valueA += r.valor / popA;
+      else entry.valueB += r.valor / popB;
     }
     const rows = Array.from(byProduto.entries()).map(([produto, { valueA, valueB }]) => ({ produto, valueA, valueB, delta: valueB - valueA }));
     rows.sort((a, b) => b.delta - a.delta);
@@ -4610,9 +4670,13 @@
 
     // Axis swap: instead of top-N municípios (for one product/category),
     // show top-N product categories, for one município/estado/região.
+    if (!denominadorCarregado(carregandoNoContainer("trends-grid"))) return;
+
     if (state.trendsOrientation !== "municipio") {
       const level = nivelCategoria(state.trendsOrientation, state.trendsProdutoLevel);
-      const dataSource = trendsProdutoDataSource();
+      const dataSource = normalizaDataSource(
+        trendsProdutoDataSource(),
+        (_chave, ano) => popDoEscopo(state.trendsScope, state.uf, ano));
       if (!dataSource) {
         grid.innerHTML = `<div class="prodrank-loading">${loadingMarkup()}</div>`;
         ensureLevelLoaded(level).then(() => {
@@ -4630,7 +4694,7 @@
       return;
     }
 
-    const dataSource = trendsDataSource();
+    const dataSource = normalizaDataSource(trendsDataSource(), (municipio, ano) => popDe(municipio, ano));
     if (!dataSource) {
       grid.innerHTML = `<div class="prodrank-loading">${loadingMarkup()}</div>`;
       const level = state.trendsAggLevel;
@@ -4656,6 +4720,10 @@
     const years = dataSource.get(key);
     const series = [];
     for (let y = dictionary.year_inicio; y <= dictionary.year_final; y++) {
+      // Em per capita o ano sem denominador sai da serie em vez de entrar como
+      // zero. A linha liga 2022 a 2024 direto, e o marcador some naquele ano
+      // (positionTrendMarker ja trata serie sem o ano corrente).
+      if (anoSemDenominador(y)) continue;
       series.push({ year: y, value: years.get(y) || 0 });
     }
     const values = series.map((d) => d.value);
@@ -4679,7 +4747,7 @@
     const latest = document.createElement("span");
     latest.className = "trend-card-value";
     latest.dataset.role = "value";
-    latest.textContent = fmtAbbrev(years.get(state.year) || 0);
+    latest.textContent = anoSemDenominador(state.year) ? "—" : fmtAbbrev(years.get(state.year) || 0);
     header.appendChild(name);
     header.appendChild(latest);
     card.appendChild(header);
@@ -4772,14 +4840,25 @@
   // produto-orientation, since a category's short and full names differ) so
   // every downstream consumer (legend, hover tooltip) reads a plain string
   // instead of needing to know which orientation built the series.
+  // Anos que a serie percorre. Em per capita o ano sem denominador e pulado,
+  // nao zerado: um zero aqui vira uma queda a zero no grafico, que e uma
+  // afirmacao forte e falsa.
+  function anosDaSerie() {
+    const years = [];
+    for (let y = dictionary.year_inicio; y <= dictionary.year_final; y++) {
+      if (anoSemDenominador(y)) continue;
+      years.push(y);
+    }
+    return years;
+  }
+
   function buildExploreSeries() {
     if (state.exploreOrientation !== "municipio") return buildExploreProdutoSeries();
 
-    const dataSource = exploreDataSource();
+    const dataSource = normalizaDataSource(exploreDataSource(), (municipio, ano) => popDe(municipio, ano));
     if (!dataSource) return null;
 
-    const years = [];
-    for (let y = dictionary.year_inicio; y <= dictionary.year_final; y++) years.push(y);
+    const years = anosDaSerie();
 
     return state.exploreMunis.map((municipio, i) => {
       const yearMap = dataSource.get(municipio);
@@ -4803,10 +4882,11 @@
   function buildExploreProdutoSeries() {
     const level = nivelCategoria(state.exploreOrientation, state.exploreProdutoLevel);
     if (isLazyLevel(level) && !compositionIndexFor(level)) return null;
-    const dataSource = categoryRowsToProdutoMap(scopeCompositionRows(level, state.exploreScope, state.uf));
+    const dataSource = normalizaDataSource(
+      categoryRowsToProdutoMap(scopeCompositionRows(level, state.exploreScope, state.uf)),
+      (_chave, ano) => popDoEscopo(state.exploreScope, state.uf, ano));
 
-    const years = [];
-    for (let y = dictionary.year_inicio; y <= dictionary.year_final; y++) years.push(y);
+    const years = anosDaSerie();
 
     return state.exploreProdutos.map((produto, i) => {
       const yearMap = dataSource.get(produto);
@@ -4826,9 +4906,25 @@
     });
   }
 
+  // O Explorar mostra "carregando" num div ANEXADO ao container, nunca
+  // trocando o innerHTML dele: o <svg id="explore-svg"> mora ali dentro, e
+  // sobrescrever o container apaga o grafico e deixa o proximo render
+  // procurando um elemento que nao existe mais.
+  function mostrarCarregandoExplore() {
+    let loadingDiv = document.getElementById("explore-loading");
+    if (!loadingDiv) {
+      loadingDiv = document.createElement("div");
+      loadingDiv.id = "explore-loading";
+      loadingDiv.className = "map-loading";
+      document.getElementById("explore-chart-area").appendChild(loadingDiv);
+    }
+    loadingDiv.innerHTML = loadingMarkup();
+  }
+
   function renderExplore() {
     const svg = document.getElementById("explore-svg");
     const t = I18N[state.lang];
+    if (!denominadorCarregado(mostrarCarregandoExplore)) return;
     document.getElementById("plot-subtitle").textContent = withYearRange(exploreSubtitleText(t));
     const series = buildExploreSeries();
 

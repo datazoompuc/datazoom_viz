@@ -290,6 +290,42 @@ Na prática: antes de prometer uma medida normalizada, confira o intervalo do
 denominador, a unidade, e em quais telas ela é definida. As três armadilhas
 estão documentadas com números reais em `GUIA_base_long.md` §4.
 
+#### Como o per capita acabou sendo construído no app de COMEX
+
+Três decisões que custaram descoberta e valem para a próxima medida relativa.
+
+**Ela não passa pela projeção na origem.** Valor e quilo são projetados nos
+dados crus, e todo índice derivado já sai projetado. Dividir ali faria
+`buildStateCompositionRows`, `sh4ScopeRows` e `linhasDoCruzamento` somarem
+razões de municípios com populações diferentes. Soma de per capita não é per
+capita da soma. Então `campoMedida()` devolve o **numerador** em per capita, e
+a divisão acontece na exibição, depois da agregação. Efeito colateral bom:
+alternar entre valor e per capita não reconstrói índice nenhum.
+
+**O denominador do escopo não é a soma de quem aparece na lista.** Com um
+estado filtrado, o total divide pela população daquele estado inteiro, não pela
+soma dos municípios que exportaram. Município que não exportou continua tendo
+habitante. Em MT, 2015, a diferença é 3.502 contra 3.951 por habitante, e nada
+na tela denunciaria.
+
+**Ano sem denominador é pulado, não zerado.** Numa série temporal um zero
+desenha uma queda a zero, que é indistinguível de um colapso real. A série
+cobre só os anos com denominador, e o marcador do ano some quando ele não
+existe.
+
+Onde ela vale, depois de ler cada tela em vez de supor:
+
+| tela | vale? | por quê |
+|---|---|---|
+| Ranking, Tendências, Explorar, Variação | sim | cada número tem o próprio denominador |
+| Composição | **não** | ela empilha estados, e somar valores já divididos soma razões |
+| Mapa | inerte | o Mapa é categórico e não lê `state.medida` nem para quilo |
+
+A Composição **não** mostra participação, ao contrário do que o nome sugere:
+ela empilha valor absoluto. Na orientação Produto o divisor seria constante e o
+gráfico seria uma mudança de escala legítima, o que cabe se alguém quiser
+separar as duas orientações.
+
 ---
 
 ## 7. Decidindo o recorte dos scripts
@@ -345,6 +381,7 @@ Na ordem:
 | Ranking (filtrado por categoria) | `municipality_composition_{sec,sh2}.json` | município × produto × ano | SEC inicial, SH2 sob demanda |
 | Ranking (filtrado por SH4) | `product_ranking.json` | produto × município × ano | sob demanda |
 | Ranking (filtrado por país) | `municipality_sh2_pais.json` | município × SH2 × país × ano | sob demanda |
+| medida "por habitante" (todas as telas menos Composição e Mapa) | `denominadores.json` | município × ano | sob demanda |
 | Composição | `composition_*.json`, `municipality_composition_*.json` | produto × ano | SEC inicial, SH2 sob demanda |
 | Tendências | `municipality_totals.json` | município × ano | inicial |
 | Variação | `municipality_totals.json` | município × ano | inicial |
