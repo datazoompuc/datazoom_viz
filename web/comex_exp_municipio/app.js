@@ -151,6 +151,7 @@
       unit_percapita: "US$ por habitante",
       medida_percapita_indisponivel: "Por habitante não vale na Composição: ela empilha estados, e somar valores já divididos por populações diferentes soma razões, não pessoas.",
       medida_percapita_sem_ano: "Sem população para {ano}. O IBGE não estimou no ano do Censo, e o app não inventa denominador.",
+      medida_ano_ajustado: "O ano foi para {novo}, porque não há denominador em {antigo}.",
       medida_hint_produto: "Somar quilos de produtos diferentes compara peso, não importância econômica",
       unit_kg: "kg",
       unit_t: "t",
@@ -328,6 +329,7 @@
       unit_percapita: "US$ per inhabitant",
       medida_percapita_indisponivel: "Per capita does not apply in Composition: it stacks states, and adding up values already divided by different populations adds ratios, not people.",
       medida_percapita_sem_ano: "No population figure for {ano}. IBGE did not estimate it in the Census year, and the app does not invent a denominator.",
+      medida_ano_ajustado: "Year moved to {novo}: there is no denominator for {antigo}.",
       medida_hint_produto: "Adding up kilos across different products compares weight, not economic importance",
       unit_kg: "kg",
       unit_t: "t",
@@ -957,6 +959,9 @@
     denominadoresPromise = rememberUntilFailed(fetchJson(`${DATA_DIR}/denominadores.json`).then((data) => {
       denominadores = data;
       indexarDenominadores();
+      // Primeira carga: a medida ja esta escolhida e so agora da para saber
+      // se o ano tem denominador.
+      ajustaAnoAoDenominador();
     }), () => { denominadoresPromise = null; });
     return denominadoresPromise;
   }
@@ -1039,6 +1044,32 @@
 
   function anoSemDenominador(ano) {
     return medidaRelativa() && !!anosComPopulacao && !anosComPopulacao.has(ano);
+  }
+
+  // Aviso de uma vez so: fica ate a pessoa mexer no ano ou na medida de novo.
+  let avisoAnoAjustado = null;
+
+  // Ao ESCOLHER uma medida relativa, se o ano corrente nao tiver denominador,
+  // vai para o ultimo que tem.
+  //
+  // Isso roda so na troca de medida, nunca a cada render, e a diferenca
+  // importa: o app abre em 2025 e um denominador que acaba antes nasceria
+  // vazio na primeira tela, que foi o motivo do ajuste. Mas 2023 e um buraco
+  // no MEIO da populacao, e quem arrastar o ano ate la de proposito tem que
+  // poder ficar — ali a tela explica que nao ha denominador, em vez de
+  // empurrar a pessoa de volta.
+  function ajustaAnoAoDenominador() {
+    if (!medidaRelativa() || !anosComPopulacao || !anosComPopulacao.size) return;
+    if (anosComPopulacao.has(state.year)) return;
+    const anos = [...anosComPopulacao].sort((a, b) => a - b);
+    const anteriores = anos.filter((a) => a < state.year);
+    const destino = anteriores.length ? anteriores[anteriores.length - 1] : anos[0];
+    const antigo = state.year;
+    // applyYear limpa o aviso quando o ano muda, entao o texto e montado
+    // DEPOIS dele. Ao contrario, o aviso nasceria e morreria na mesma linha.
+    applyYear(destino);
+    avisoAnoAjustado = I18N[state.lang].medida_ano_ajustado
+      .replace("{novo}", destino).replace("{antigo}", antigo);
   }
 
   // ---- Product ranking (SH4): lazy-loaded on first visit to that view ----
@@ -2672,11 +2703,13 @@
   function setMedida(medida) {
     if (!MEDIDAS.includes(medida) || medida === state.medida) return;
     if (medida === "percapita" && !medidaRelativaVale(state.view)) return;
+    avisoAnoAjustado = null;
     state.medida = medida;
     // Reconstrói a partir do que já está em memória: sem fetch, sem
     // esperar. Ver rebuildPorMedida.
     rebuildPorMedida();
     aplicarMedida();
+    ajustaAnoAoDenominador();
     updateUrl();
     render();
   }
@@ -2724,7 +2757,8 @@
         state.view === "composition";
       const t = I18N[state.lang];
       let texto = null;
-      if (!medidaRelativaVale(state.view)) texto = t.medida_percapita_indisponivel;
+      if (avisoAnoAjustado) texto = avisoAnoAjustado;
+      else if (!medidaRelativaVale(state.view)) texto = t.medida_percapita_indisponivel;
       else if (state.medida === "kg" && orientacaoCategorica) texto = t.medida_hint_produto;
       hint.classList.toggle("hidden", !texto);
       if (texto) hint.textContent = texto;
@@ -2901,7 +2935,13 @@
   }
 
   function applyYear(newYear) {
+    // Mexeu no ano: a escolha passa a ser dela, e o aviso do pulo sai.
+    // aplicarMedida() de novo porque applyYear nao chama render(): sem isto o
+    // texto some do estado e fica na tela.
+    const limpou = newYear !== state.year && avisoAnoAjustado;
+    if (newYear !== state.year) avisoAnoAjustado = null;
     state.year = newYear;
+    if (limpou) aplicarMedida();
     document.getElementById("year-slider").value = newYear;
     document.getElementById("year-value").textContent = newYear;
     syncAnoParcial(newYear);
