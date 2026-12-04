@@ -354,6 +354,109 @@ write_json(product_ranking, file.path(out_dir, "product_ranking.json"), auto_unb
 
 # ---- App metadata ----
 
+# ---- Denominadores para as medidas relativas ----
+#
+# Populacao e PIB por municipio e ano, para exportacao per capita e como % do
+# PIB. Um arquivo so, carregado sob demanda: quem fica em valor ou quilo nao
+# paga por ele.
+#
+# A CHAVE E O CODIGO DO IBGE, NUNCA O NOME. As tres bases escrevem o nome de
+# jeitos diferentes: o COMEX traz "Acailandia - MA" acentuado, population.rds
+# traz "Abadia de Goias - GO" sem acento nenhum. Casar por nome perde 210 dos
+# 450 municipios do app, exatamente os que tem acento, e perde calado: o join
+# devolve NA e o indicador some para quase metade da lista. Pelo codigo, os 450
+# casam em todo ano que existe.
+#
+# COBERTURA, QUE NAO E A MESMA DA BASE DE COMEX (1997-2026):
+#
+#   populacao   2001-2026, SEM 2023   o IBGE nao estimou no ano do Censo
+#   PIB         2002-2023             o IBGE publica com uns dois anos de atraso
+#
+# Nenhum dos dois e preenchido nem extrapolado. Onde nao ha denominador o
+# indicador nao existe, do mesmo jeito que o app ja trata ano parcial: um
+# numero inventado fica indistinguivel de um medido. Ver GUIA_base_long.md §4,
+# "denominador externo acaba antes da serie".
+#
+# O PIB VAI EM R$ MIL CORRENTES, como o IBGE publica, e a exportacao esta em
+# US$ FOB. A divisao entre os dois PRECISA DE CAMBIO, nao de deflator, e o
+# cambio foi de 1,10 a 5,50 no periodo. Por isso aqui so sai o PIB cru, com a
+# unidade declarada: quem montar o indicador tem que converter antes, e a
+# escolha da taxa e decisao de metodo.
+
+cods_app <- unique(as.character(base$cod_municipio))
+
+le_denominador <- function(caminho, coluna, rotulo) {
+  d <- readRDS(caminho) %>%
+    filter(nivel == "municipio", as.character(cod_ibge) %in% cods_app) %>%
+    transmute(cod = as.character(cod_ibge), ano = as.integer(ano),
+              valor = .data[[coluna]]) %>%
+    filter(!is.na(valor))
+  if (anyDuplicated(d[c("cod", "ano")]) > 0) {
+    stop(rotulo, ": mais de uma linha para o mesmo municipio e ano")
+  }
+  # Nada e descartado por ano incompleto, e isso e deliberado: municipio novo
+  # nao tem denominador antes de existir. Mojui dos Campos foi instalado em
+  # 2013, entao 2001 tem 447 dos 450 e isso esta CERTO. Uma regra de "so entra
+  # ano completo" jogaria fora uma decada de dado bom de 447 municipios por
+  # causa de tres que ainda nao tinham sido criados. Cada par municipio-ano que
+  # existe entra; o que nao existe simplesmente nao esta nas celulas, e o app
+  # nao mostra o indicador ali.
+  #
+  # O aviso abaixo continua, porque ano baixado pela metade tem a mesma cara.
+  # Quem separa os dois casos e a ordem de grandeza: faltar um punhado e
+  # municipio novo, faltar muito e download truncado. As bases de origem ja tem
+  # conferencia propria para isso (ver data-raw/README_population_data.md).
+  por_ano <- d %>% count(ano)
+  ralos <- por_ano %>% filter(n < 0.95 * length(cods_app))
+  if (nrow(ralos)) {
+    message(sprintf(" - %s: ANO RALO, conferir se a base de origem baixou inteira: %s",
+                    rotulo,
+                    paste(sprintf("%d (%d de %d)", ralos$ano, ralos$n, length(cods_app)),
+                          collapse = ", ")))
+  }
+  d
+}
+
+den_pop <- le_denominador("data/population.rds", "populacao", "populacao")
+den_pib <- le_denominador("data/pibmunic.rds", "pib", "pib")
+
+# O nome do municipio vem da base de COMEX, que e a que o app usa como chave em
+# todos os outros arquivos. Traduzir o codigo aqui evita que o app tenha que
+# conhecer codigo nenhum.
+nome_de <- base %>% distinct(cod = as.character(cod_municipio), municipio)
+if (anyDuplicated(nome_de$cod) > 0) stop("o mesmo codigo de municipio com dois nomes na base")
+
+denom_municipios <- sort(unique(nome_de$municipio))
+celulas <- function(d) {
+  d %>%
+    left_join(nome_de, by = "cod") %>%
+    transmute(municipio_idx = match(municipio, denom_municipios) - 1L,
+              ano = ano, valor = round(valor)) %>%
+    arrange(municipio_idx, ano) %>%
+    as.matrix() %>%
+    unname()
+}
+
+denominadores <- list(
+  municipios = denom_municipios,
+  # Declarada no arquivo para o app nao ter que lembrar de cor, e para quem
+  # abrir o JSON ver o que esta dividindo o que.
+  unidades = list(populacao = "habitantes", pib = "R$ mil correntes"),
+  anos_populacao = sort(unique(den_pop$ano)),
+  anos_pib = sort(unique(den_pib$ano)),
+  populacao = celulas(den_pop),
+  pib = celulas(den_pib)
+)
+
+write_json(denominadores, file.path(out_dir, "denominadores.json"), auto_unbox = TRUE)
+
+cat(sprintf(" - denominadores: populacao %d-%d (sem %s), pib %d-%d, %d municipios\n",
+            min(denominadores$anos_populacao), max(denominadores$anos_populacao),
+            paste(setdiff(seq(min(denominadores$anos_populacao), max(denominadores$anos_populacao)),
+                          denominadores$anos_populacao), collapse = ", "),
+            min(denominadores$anos_pib), max(denominadores$anos_pib),
+            length(denom_municipios)))
+
 dictionary <- list(
   year_inicio = year_inicio,
   year_final = year_final,
@@ -505,6 +608,7 @@ cat("Exported:\n",
     " -", file.path(out_dir, "municipality_composition_pais.json"), "\n",
     " -", file.path(out_dir, "paises.json"), "\n",
     " -", file.path(out_dir, "municipality_sh2_pais.json"), "\n",
+    " -", file.path(out_dir, "denominadores.json"), "\n",
     " -", file.path(out_dir, "dictionary.json"), "\n",
     " -", file.path(map_out_dir, "municipalities.geojson"), "\n",
     " -", file.path(map_out_dir, "states_boundary.geojson"), "\n",
