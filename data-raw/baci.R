@@ -1,85 +1,108 @@
+# Carrega os pacotes
 library(tidyverse)
+library(data.table)
 library(datazoom.amazonia)
 
-#dados finais divergindo um pouco do bruno
+if (!dir.exists("data")) {
+  stop("Pasta 'data/' não encontrada. Rode o script a partir da raiz do repositório (datazoom_viz).")
+}
 
-### 2019 DATA
-#BACI
-#exp_mun_19 <- load_baci(dataset = "HS92", raw_data = TRUE, time_period = 2019)
+# Robustez de download
+options(
+  timeout = max(36000, getOption("timeout")),
+  download.file.method = "curl",
+  download.file.extra = "-L -C - --retry 30 --retry-all-errors --retry-delay 5 --ssl-no-revoke"
+)
 
-exp_mun_19 = exp_mun_raw %>%
-  dplyr::rename(ano = t,
-                exportador = i,
-                importador = j,
-                co_sh6 = k,
-                valor = v,
-                quantidade = q)
+com_tentativas <- function(f, tentativas = 3) {
+  for (i in seq_len(tentativas)) {
+    res <- tryCatch(f(), error = function(e) {
+      message("Tentativa ", i, " de ", tentativas, " falhou: ", conditionMessage(e))
+      NULL
+    })
+    if (!is.null(res)) return(res)
+    if (i < tentativas) Sys.sleep(10 * i)
+  }
+  stop("Download do BACI falhou após ", tentativas, " tentativas.", call. = FALSE)
+}
 
-exp_mun_19_sh4= exp_mun_19
-exp_mun_19_sh2= exp_mun_19
+# Parâmetros de ano
+ano_inicial <- 1995
+ano_final_manual <- NULL
 
-#the sh4 codes are the first 4 digits of the sh6 codes
-#the sh2 codes are the first 2 digits of the sh6 codes
-exp_mun_19_sh4$cod_sh4= gsub('.{2}$', '', exp_mun_19$co_sh6)
-exp_mun_19_sh2$cod_sh2= gsub('.{4}$', '', exp_mun_19$co_sh6)
+# Obtém os anos disponíveis dinamicamente do manifest
+anos_fonte <- datazoom.amazonia:::parse_years(
+  datazoom.amazonia:::dataset_meta("baci", "HS92", "available_time")
+)
+if (length(anos_fonte) == 0) {
+  stop("O manifest do pacote não traz o available_time de baci/HS92.")
+}
+ultimo_ano <- if (is.null(ano_final_manual)) max(anos_fonte) else ano_final_manual
+anos <- anos_fonte[anos_fonte >= ano_inicial & anos_fonte <= ultimo_ano]
 
-exp_mun_19_sh2$valor= as.numeric(exp_mun_19_sh2$valor)
-exp_mun_19_sh4$valor= as.numeric(exp_mun_19_sh4$valor)
+# Download do zip com retomada e registro no cache
+url_baci <- datazoom.amazonia:::dataset_url("baci", "HS92")
+dir_baci <- file.path(dirname(tempdir()), "baci_cache")
+dir.create(dir_baci, showWarnings = FALSE)
+zip_baci <- file.path(dir_baci, basename(url_baci))
 
-#getting the total value from all world trade by summing all the values from each country for all the products
-exp_mun_19_sh4= exp_mun_19_sh4%>%
-  group_by(cod_sh4, ano)%>%
-  summarise(valor_total= sum(valor))%>%
-  filter(cod_sh4 %in% c("0102", "0201", "0202", "0203", "0206", "0207" ,"0301" ,"0302", "0303", "0304", "0305",
-                        "0306", "0407", "0504", "0510" ,"0511", "0713" ,"0801" ,"0811", "0901", "0904", "1005",
-                        "1006" ,"1101" ,"1201", "1207" ,"1301", "1404" ,"1502" ,"1507", "1511", "1515" ,"1517",
-                        "1520", "1701" ,"1801", "1901", "1902", "1905" ,"2008" ,"2009"))  #filtering the amazon products
+com_tentativas(function() {
+  if (length(list.files(dir_baci, pattern = "\\.csv$")) < length(anos)) {
+    status <- utils::download.file(url = url_baci, destfile = zip_baci, method = "curl", quiet = FALSE)
+    if (!identical(status, 0L)) stop("download.file retornou status ", status)
+    utils::unzip(zip_baci, exdir = dir_baci)
+  }
+  if (length(list.files(dir_baci, pattern = "\\.csv$")) == 0) {
+    stop("Nenhum CSV encontrado após descompactar o zip do BACI.")
+  }
+  datazoom.amazonia:::file_cache_set(
+    datazoom.amazonia:::file_cache_key(url_baci, ".zip"),
+    dir = dir_baci, temp = zip_baci
+  )
+  TRUE
+})
 
-exp_mun_19_sh2= exp_mun_19_sh2%>%
-  group_by(cod_sh2, ano)%>%
-  summarise(total= sum(valor))
+# Processa e agrega ano a ano para otimizar o uso de memória
+soma_bruta <- 0
+world_trade_sh4 <- dplyr::bind_rows(lapply(anos, function(a) {
+  df <- suppressMessages(load_baci(
+    dataset     = "HS92",
+    raw_data    = TRUE,
+    time_period = a
+  ))[[1]]
 
-#saveRDS(exp_mun_19_sh4, "data/auxiliar_exportacoes_totais_produtos_sh4_selecionados_baci19.rds")
-#saveRDS(exp_mun_19_sh2, "data/auxiliar_exportacoes_totais_produtos_sh2_selecionados_baci19.rds")
+  soma_bruta <<- soma_bruta + sum(as.numeric(df$v), na.rm = TRUE)
 
+  res <- tibble::as_tibble(df) |>
+    dplyr::rename(
+      ano   = t,
+      valor = v
+    ) |>
+    dplyr::mutate(
+      ano     = as.integer(ano),
+      cod_sh4 = substr(stringr::str_pad(as.character(k), 6, pad = "0"), 1, 4)
+    ) |>
+    dplyr::group_by(ano, cod_sh4) |>
+    dplyr::summarise(valor_total = sum(valor, na.rm = TRUE), .groups = "drop")
 
-### 2020 DATA
-#BACI
-#exp_mun_20 <- load_baci(dataset = "HS92", raw_data = TRUE, time_period = 2020)
+  rm(df)
+  gc(verbose = FALSE)
+  res
+}))
 
-exp_mun_20 = exp_mun_20 %>%
-  dplyr::rename(ano = t,
-                exportador = i,
-                importador = j,
-                co_sh6 = k,
-                valor = v,
-                quantidade = q)
+# Conferências antes de gravar
+stopifnot(
+  nrow(world_trade_sh4) > 0,
+  !anyDuplicated(world_trade_sh4[c("ano", "cod_sh4")]),
+  !anyNA(world_trade_sh4),
+  all(nchar(world_trade_sh4$cod_sh4) == 4),
+  all(world_trade_sh4$valor_total > 0),
+  setequal(unique(world_trade_sh4$ano), anos),
+  isTRUE(all.equal(sum(world_trade_sh4$valor_total), soma_bruta))
+)
 
-
-exp_mun_20_sh4= exp_mun_20
-exp_mun_20_sh2= exp_mun_20
-
-
-#the sh4 codes are the first 4 digits of the sh6 codes
-#the sh2 codes are the first 2 digits of the sh6 codes
-exp_mun_20_sh4$cod_sh4= gsub('.{2}$', '', exp_mun_20_sh4$co_sh6)
-exp_mun_20_sh2$cod_sh2= gsub('.{4}$', '', exp_mun_20_sh2$co_sh6)
-
-exp_mun_20_sh2$valor= as.numeric(exp_mun_20_sh2$valor)
-exp_mun_20_sh4$valor= as.numeric(exp_mun_20_sh4$valor)
-
-#getting the total value from all world trade by summing all the values from each country for all the products
-exp_mun_20_sh4= exp_mun_20_sh4%>%
-  group_by(cod_sh4, ano)%>%
-  summarise(total= sum(valor))%>%
-  filter(cod_sh4 %in% c("0102", "0201", "0202", "0203", "0206", "0207" ,"0301" ,"0302", "0303", "0304", "0305",
-                        "0306", "0407", "0504", "0510" ,"0511", "0713" ,"0801" ,"0811", "0901", "0904", "1005",
-                        "1006" ,"1101" ,"1201", "1207" ,"1301", "1404" ,"1502" ,"1507", "1511", "1515" ,"1517",
-                        "1520", "1701" ,"1801", "1901", "1902", "1905" ,"2008" ,"2009"))  #filtering the amazon products
-
-exp_mun_20_sh2= exp_mun_20_sh2%>%
-  group_by(cod_sh2, ano)%>%
-  summarise(total= sum(valor))
-
-#saveRDS(exp_mun_20_sh4, "data/auxiliar_exportacoes_totais_produtos_sh4_selecionados_baci20.rds")
-#saveRDS(exp_mun_20_sh2, "data/auxiliar_exportacoes_totais_produtos_sh2_selecionados_baci20.rds")
+# Salva o RDS final
+saveRDS(
+  world_trade_sh4,
+  file = "./data/auxiliar_exportacoes_totais_produtos_sh4_selecionados_baci.rds"
+)
