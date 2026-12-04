@@ -37,8 +37,15 @@ jobs:
 
       - uses: r-lib/actions/setup-r@v2
 
+      - name: Dependencias do sistema
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential libssl-dev libcurl4-openssl-dev libxml2-dev
+
       - name: Instalar httr
-        run: Rscript -e "install.packages('httr', repos = 'https://cloud.r-project.org')"
+        run: |
+          Rscript -e "install.packages('httr', repos = 'https://cloud.r-project.org')"
+          Rscript -e "stopifnot(requireNamespace('httr', quietly = TRUE))"
 
       - name: Montar a lista
         id: lista
@@ -76,6 +83,7 @@ jobs:
         run: |
           Rscript -e "install.packages(c('tidyverse','haven','zoo','magrittr','remotes'), repos = 'https://cloud.r-project.org')"
           Rscript -e "remotes::install_github('datazoompuc/datazoom.social', upgrade = 'never')"
+          Rscript -e "for (p in c('tidyverse','haven','zoo','magrittr','datazoom.social')) stopifnot(requireNamespace(p, quietly = TRUE))"
 
       - name: Baixar e processar o ano ${{ matrix.ano }}
         env:
@@ -104,8 +112,15 @@ jobs:
 
       - uses: r-lib/actions/setup-r@v2
 
+      - name: Dependencias do sistema
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential libssl-dev libcurl4-openssl-dev libxml2-dev
+
       - name: Instalar pacotes R
-        run: Rscript -e "install.packages(c('dplyr','purrr','readr'), repos = 'https://cloud.r-project.org')"
+        run: |
+          Rscript -e "install.packages(c('dplyr','purrr','readr'), repos = 'https://cloud.r-project.org')"
+          Rscript -e "for (p in c('dplyr','purrr','readr')) stopifnot(requireNamespace(p, quietly = TRUE))"
 
       - name: Baixar os resultados de cada ano
         uses: actions/download-artifact@v4
