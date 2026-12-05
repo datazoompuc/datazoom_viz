@@ -76,7 +76,6 @@
       subtitle_explore_produtos_kg: "Quantidade exportada ({unit}) ao longo do tempo, categorias selecionadas",
       label_explore_produtos: "Categorias (Ctrl/Cmd+clique para várias)",
       unit_explore_dollar: "US$",
-      unit_explore_log: "log US$",
       unit_explore_index: "índice, ano inicial = 100",
       label_log_scale: "Escala logarítmica",
       label_index_first: "Indexado ao ano inicial (=100)",
@@ -153,6 +152,7 @@
       medida_percapita: "Por habitante",
       medida_pib: "% do PIB",
       unit_pib: "% do PIB municipal",
+      unit_pp: "p.p.",
       medida_pib_ressalva: "Exportação é valor bruto e PIB é valor adicionado, então passar de 100% acontece. E o MDIC atribui a exportação à sede do exportador, não ao município onde se produziu.",
       unit_percapita: "US$ por habitante",
       medida_percapita_indisponivel: "Por habitante não vale na Composição: ela empilha estados, e somar valores já divididos por populações diferentes soma razões, não pessoas.",
@@ -260,7 +260,6 @@
       subtitle_explore_produtos_kg: "Export quantity ({unit}) over time, selected categories",
       label_explore_produtos: "Categories (Ctrl/Cmd+click for multiple)",
       unit_explore_dollar: "US$",
-      unit_explore_log: "log US$",
       unit_explore_index: "index, first year = 100",
       label_log_scale: "Log scale",
       label_index_first: "Indexed to first year (=100)",
@@ -337,6 +336,7 @@
       medida_percapita: "Per capita",
       medida_pib: "% of GDP",
       unit_pib: "% of municipal GDP",
+      unit_pp: "pp",
       medida_pib_ressalva: "Exports are gross value and GDP is value added, so above 100% does happen. And MDIC attributes exports to the exporter's head office, not the municipality where the goods were produced.",
       unit_percapita: "US$ per inhabitant",
       medida_percapita_indisponivel: "Per capita does not apply in Composition: it stacks states, and adding up values already divided by different populations adds ratios, not people.",
@@ -1464,7 +1464,11 @@
   function exploreUnitLabel(t) {
     if (state.exploreIndex) return t.unit_explore_index;
     const base = unidadeMedida(t);
-    if (state.exploreLog) return state.medida === "kg" ? `log ${base}` : t.unit_explore_log;
+    // `log ${base}` serve as quatro medidas. O caso especial que havia aqui
+    // devolvia a string fixa "log US$", que ficou mentindo quando as medidas
+    // relativas entraram: em per capita o eixo dizia dolar, e em % do PIB
+    // dizia dolar para uma porcentagem. Para valor o resultado e identico.
+    if (state.exploreLog) return `log ${base}`;
     return base;
   }
 
@@ -4599,7 +4603,11 @@
       "<strong>" + fullLabelFor(r) + "</strong><br>" +
       state.yearA + ": " + fmtMedidaCheia(r.valueA) + "<br>" +
       state.yearB + ": " + fmtMedidaCheia(r.valueB) + "<br>" +
+      // Em % do PIB a diferenca e em PONTOS PERCENTUAIS, e logo ao lado vem a
+      // variacao relativa, tambem em %. Sem o "p.p." os dois numeros parecem
+      // a mesma coisa e nao sao.
       (r.delta >= 0 ? "+" : "") + fmtNumber(r.delta) +
+      (state.medida === "pib" ? " " + I18N[state.lang].unit_pp : "") +
       (pct !== null ? " (" + (pct >= 0 ? "+" : "") + pct.toFixed(1) + "%)" : "");
     tooltip.style.opacity = "1";
     moveChangeTooltip(e);
@@ -5709,8 +5717,13 @@
   // Valor por extenso, para tooltips que mostram o número cheio.
   function fmtMedidaCheia(x) {
     const t = I18N[state.lang];
-    return state.medida === "kg"
-      ? fmtNumber(x) + " " + t.unit_kg
-      : "US$ " + fmtNumber(x);
+    if (state.medida === "kg") return fmtNumber(x) + " " + t.unit_kg;
+    // Porcentagem nao leva prefixo de moeda. Antes este ramo caia no "US$ " e
+    // o tooltip mostrava "US$ 232" para 232% do PIB.
+    if (state.medida === "pib") return fmtPct(x);
+    // E per capita diz de que unidade se trata, que e o ponto de um tooltip
+    // com o numero cheio.
+    if (state.medida === "percapita") return fmtNumber(x) + " " + t.unit_percapita;
+    return "US$ " + fmtNumber(x);
   }
 })();
