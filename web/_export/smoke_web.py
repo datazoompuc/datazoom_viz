@@ -43,10 +43,9 @@ import json
 import threading
 import functools
 import http.server
-import socketserver
 from pathlib import Path
 
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import sync_playwright, TimeoutError as PlaywrightTimeout
 
 
 # ---------------------------------------------------------------- utilitários
@@ -149,6 +148,12 @@ SONDA_COMEX = """() => {
       const h = document.getElementById('medida-hint');
       return h && h.getClientRects().length ? h.textContent.trim() : '';
     })(),
+    // O traço da faixa de anos. Ela desenhava sempre o valor absoluto, em
+    // qualquer medida, e o tooltip formatava esse número com a unidade da
+    // medida escolhida. Guardar o `d` permite exigir que a medida CHEGUE no
+    // desenho, e contar os subcaminhos permite exigir o buraco onde não há
+    // denominador.
+    spark: document.getElementById('spark-line').getAttribute('d') || '',
     efetiva: location.search,
   };
 }"""
@@ -341,6 +346,40 @@ def casos_comex():
         "query": "lang=pt&year=2015&view=composition",
         "aviso_comeca": "",
     })
+    # A faixa de anos (a sparkline embaixo do seletor) é o total da região.
+    # Ela vinha sempre do valor em dólar, em qualquer medida: em quilo o
+    # tooltip escrevia "27,2 mi t" num total em dólares, e em % do PIB
+    # escrevia o mesmo total como porcentagem. O desenho também não mudava,
+    # e por habitante ele muda de verdade — a população da região cresceu
+    # 39% na série, então a subida é bem menos íngreme.
+    casos.append({
+        "nome": "Sparkline/valor",
+        "query": "lang=pt&year=2015&view=ranking",
+        "spark_subcaminhos": 1,
+    })
+    casos.append({
+        "nome": "Sparkline/quilo",
+        "query": "lang=pt&year=2015&view=ranking&medida=kg",
+        "spark_subcaminhos": 1,
+        "spark_difere_de": "Sparkline/valor",
+    })
+    # Dois subcaminhos: 2023 não tem população (ano do Censo), e o buraco
+    # quebra o traço em vez de ligar 2022 a 2024 por uma reta que ninguém mediu.
+    casos.append({
+        "nome": "Sparkline/por habitante",
+        "query": "lang=pt&year=2015&view=ranking&medida=percapita",
+        "spark_subcaminhos": 2,
+        "spark_difere_de": "Sparkline/valor",
+    })
+    # O PIB acaba em 2023, então aqui faltam anos nas PONTAS, não no meio:
+    # um subcaminho só, mais curto.
+    casos.append({
+        "nome": "Sparkline/% do PIB",
+        "query": "lang=pt&year=2015&view=ranking&medida=pib",
+        "spark_subcaminhos": 1,
+        "spark_difere_de": "Sparkline/por habitante",
+    })
+
     # O aviso da queda é de uma vez só: sair da Composição e voltar não o
     # ressuscita, porque a queda não aconteceu de novo.
     casos.append({
@@ -488,16 +527,35 @@ APPS = {
 
 # ------------------------------------------------------------------- execução
 
+# Servidor COM THREADS, e calado.
+#
+# Com o TCPServer de uma thread só, que era o que estava aqui, as requisições
+# paralelas do navegador entravam em fila: o app pede 17 arquivos de uma vez,
+# e dois deles passam de 4 MB. Isso empurrava o `networkidle` de um caso além
+# dos 30 s padrão do Playwright de vez em quando, e aí o `goto` levantava
+# exceção e derrubava a suíte INTEIRA no meio — uma rodada morreu no caso 41
+# de 110, sem nenhuma falha de app. O log de acesso ia para stderr e afogava
+# o resultado dos casos, que é o que se quer ler.
+class ServidorCalado(http.server.ThreadingHTTPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+
+
+class HandlerCalado(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+
 def serve(raiz):
-    handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(raiz))
-    socketserver.TCPServer.allow_reuse_address = True
-    srv = socketserver.TCPServer(("127.0.0.1", 0), handler)
+    handler = functools.partial(HandlerCalado, directory=str(raiz))
+    srv = ServidorCalado(("127.0.0.1", 0), handler)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     return srv, srv.server_address[1]
 
 
 def roda_app(pagina, base, app, cfg, falhas):
     assinaturas = {}  # grupo -> {assinatura: nome do caso}
+    sparks = {}       # nome do caso -> traço da faixa de anos
     erros = []
     pagina.on("pageerror", lambda e: erros.append(str(e)))
 
@@ -505,7 +563,20 @@ def roda_app(pagina, base, app, cfg, falhas):
         nome, query = caso["nome"], caso["query"]
         url = f"{base}?{query}"
         erros.clear()
-        pagina.goto(url, wait_until="networkidle")
+        # Um timeout é falha DESTE caso, não da suíte: antes a exceção subia e
+        # os 69 casos seguintes nunca rodavam. Uma segunda tentativa porque
+        # carregar 4 MB duas vezes seguidas devagar não é mais azar, é sintoma.
+        try:
+            pagina.goto(url, wait_until="networkidle")
+        except PlaywrightTimeout:
+            erros.clear()
+            try:
+                pagina.goto(url, wait_until="networkidle")
+            except PlaywrightTimeout as e:
+                falhas.append((f"{app}/{nome}",
+                               f"a página não terminou de carregar em duas tentativas: "
+                               f"{str(e).splitlines()[0]}", url))
+                continue
         if caso.get("clique"):
             pagina.click(caso["clique"])
         # Sequência de interações. A `query` sozinha só alcança estados que a
@@ -577,6 +648,30 @@ def roda_app(pagina, base, app, cfg, falhas):
                                f"aviso errado: esperado {esperado!r}, veio {obtido!r}", url))
                 continue
 
+        # `spark_subcaminhos`: quantos trechos o traço da faixa de anos tem.
+        # Mais de um significa buraco, que é o certo quando falta denominador.
+        if "spark_subcaminhos" in caso:
+            trechos = r.get("spark", "").count("M")
+            if trechos != caso["spark_subcaminhos"]:
+                falhas.append((f"{app}/{nome}",
+                               f"faixa de anos com {trechos} subcaminho(s), esperado "
+                               f"{caso['spark_subcaminhos']}", url))
+                continue
+
+        # `spark_difere_de`: o nome de um caso anterior cujo traço TEM que ser
+        # diferente deste. É o que pega a medida que não chega na faixa.
+        outro = caso.get("spark_difere_de")
+        if outro:
+            if outro not in sparks:
+                raise ValueError(f"{nome}: spark_difere_de aponta para {outro!r}, "
+                                 "que não rodou antes neste app")
+            if sparks[outro] == r.get("spark", ""):
+                falhas.append((f"{app}/{nome}",
+                               f"a faixa de anos desenhou o mesmo traço de {outro!r}: "
+                               "a medida não chegou nela", url))
+                continue
+        sparks[nome] = r.get("spark", "")
+
         problema = cfg["verifica"](r)
         if problema:
             falhas.append((f"{app}/{nome}", problema, url))
@@ -620,6 +715,9 @@ def main():
             total += len(cfg["casos"]())
             print(f"\n{app}:")
             pagina = nav.new_page(viewport={"width": 1280, "height": 860})
+            # 30 s é pouco para o app mais pesado numa máquina ocupada.
+            pagina.set_default_navigation_timeout(90_000)
+            pagina.set_default_timeout(30_000)
             roda_app(pagina, f"http://127.0.0.1:{porta}/{app}/", app, cfg, falhas)
             pagina.close()
         nav.close()

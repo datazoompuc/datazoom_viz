@@ -3079,7 +3079,7 @@
 
       const t = I18N[state.lang];
 
-      if (d && d.value !== null) {
+      if (d && d.value != null) {
         hoverMarker.setAttribute("cx", svgX);
         hoverMarker.setAttribute("cy", sparkYFor(d.value));
         hoverMarker.style.opacity = "1";
@@ -5452,17 +5452,63 @@
   // ---- Sparkline: region-wide total export value per year ----
 
   function renderSparkline() {
-    sparkSeries = regionTotals.map((r) => ({ year: r.ano, value: r.valor }));
-    const values = sparkSeries.map((d) => d.value);
-    const minV = Math.min(...values);
-    const maxV = Math.max(...values);
+    // A faixa segue a MEDIDA escolhida, como o resto da tela. Ela vinha
+    // sempre de `valor`, e o tooltip formatava esse número com a unidade da
+    // medida corrente: em quilo o total em dólares saía escrito "27,2 mi t",
+    // e em % do PIB aparecia como porcentagem. O desenho também era sempre a
+    // curva absoluta, que não é a mesma coisa — a população da região cresceu
+    // 39% na série, então por habitante a subida é bem menos íngreme.
+    //
+    // O ESCOPO é a região inteira mesmo com um estado filtrado, como já era:
+    // esta faixa é o seletor de ano, não um gráfico do recorte. Por isso o
+    // denominador também é o da região.
+    const campo = campoMedida();
+    sparkSeries = regionTotals.map((r) => ({
+      year: r.ano,
+      value: medidaRelativa()
+        ? aplicaDenominador(r[campo], denomDoEscopo(null, null, r.ano))
+        : r[campo],
+    }));
+    // Ano sem denominador é buraco, não zero (ver normalizaDataSource). Ele
+    // sai da escala, sai do traço e o tooltip ali diz que não há dado.
+    const values = sparkSeries.map((d) => d.value).filter((v) => v != null);
+    const minV = values.length ? Math.min(...values) : 0;
+    const maxV = values.length ? Math.max(...values) : 0;
 
     sparkXFor = (year) => ((year - dictionary.year_inicio) / (dictionary.year_final - dictionary.year_inicio)) * SPARK_W;
     sparkYFor = (value) => (maxV === minV
       ? SPARK_H / 2
       : SPARK_PAD + (1 - (value - minV) / (maxV - minV)) * (SPARK_H - 2 * SPARK_PAD));
 
-    const pts = sparkSeries.map((d) => `${sparkXFor(d.year).toFixed(1)},${sparkYFor(d.value).toFixed(1)}`);
+    const pts = sparkSeries.map((d) => (d.value == null
+      ? null
+      : `${sparkXFor(d.year).toFixed(1)},${sparkYFor(d.value).toFixed(1)}`));
+
+    // Buraco no meio da série quebra o traço em vez de ligar os vizinhos:
+    // uma reta entre 2022 e 2024 afirmaria um 2023 que ninguém mediu.
+    const linhaDe = (pontos) => {
+      let d = "", ligando = false;
+      for (const p of pontos) {
+        if (!p) { ligando = false; continue; }
+        d += (ligando ? " L" : (d ? " M" : "M")) + p;
+        ligando = true;
+      }
+      return d;
+    };
+    const areaDe = (pontos) => {
+      let d = "", trecho = [];
+      const fecha = () => {
+        if (trecho.length) {
+          const x0 = trecho[0].split(",")[0];
+          const xN = trecho[trecho.length - 1].split(",")[0];
+          d += `M${x0},${SPARK_H} L${trecho.join(" L")} L${xN},${SPARK_H} Z`;
+        }
+        trecho = [];
+      };
+      for (const p of pontos) { if (p) trecho.push(p); else fecha(); }
+      fecha();
+      return d;
+    };
 
     // A linha sólida vai até o último ano completo; o que passa disso sai
     // tracejado. Sem isso o desenho afirma uma queda que é só o ano em
@@ -5472,11 +5518,9 @@
     // O trecho tracejado começa no último ponto sólido, senão fica um vão.
     const parciais = corte === -1 ? [] : pts.slice(Math.max(0, corte - 1));
 
-    document.getElementById("spark-line").setAttribute("d", solidos.length ? `M${solidos.join(" L")}` : "");
-    document.getElementById("spark-line-partial").setAttribute("d", parciais.length > 1 ? `M${parciais.join(" L")}` : "");
-    document.getElementById("spark-area").setAttribute("d", pts.length
-      ? `M${sparkXFor(sparkSeries[0].year).toFixed(1)},${SPARK_H} L${pts.join(" L")} L${sparkXFor(sparkSeries[sparkSeries.length - 1].year).toFixed(1)},${SPARK_H} Z`
-      : "");
+    document.getElementById("spark-line").setAttribute("d", linhaDe(solidos));
+    document.getElementById("spark-line-partial").setAttribute("d", linhaDe(parciais));
+    document.getElementById("spark-area").setAttribute("d", areaDe(pts));
 
     updateSparklineMarker();
   }
@@ -5490,7 +5534,7 @@
 
     const d = sparkSeries.find((d) => d.year === state.year);
     const marker = document.getElementById("spark-marker");
-    if (d && d.value !== null) {
+    if (d && d.value != null) {
       marker.setAttribute("cx", x);
       marker.setAttribute("cy", sparkYFor(d.value));
       marker.setAttribute("opacity", "1");
