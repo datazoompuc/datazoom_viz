@@ -43,10 +43,9 @@ import json
 import threading
 import functools
 import http.server
-import socketserver
 from pathlib import Path
 
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import sync_playwright, TimeoutError as PlaywrightTimeout
 
 
 # ---------------------------------------------------------------- utilitários
@@ -142,6 +141,19 @@ SONDA_COMEX = """() => {
       : (vazio ? 'ranking vazio' : null),
     carregando: /Carregando|Loading/.test(w.textContent),
     titulo: (document.getElementById('plot-title') || {}).textContent || '',
+    // A linha de aviso embaixo dos botões de medida. Ela é uma só e os
+    // avisos disputam o lugar: um deles sempre ligado some com os outros,
+    // que foi o que aconteceu com a ressalva do quilo na Composição.
+    aviso: (() => {
+      const h = document.getElementById('medida-hint');
+      return h && h.getClientRects().length ? h.textContent.trim() : '';
+    })(),
+    // O traço da faixa de anos. Ela desenhava sempre o valor absoluto, em
+    // qualquer medida, e o tooltip formatava esse número com a unidade da
+    // medida escolhida. Guardar o `d` permite exigir que a medida CHEGUE no
+    // desenho, e contar os subcaminhos permite exigir o buraco onde não há
+    // denominador.
+    spark: document.getElementById('spark-line').getAttribute('d') || '',
     efetiva: location.search,
   };
 }"""
@@ -206,6 +218,14 @@ def casos_comex():
         ("produto/China/PA", "rankorientation=produto&rankpais=China&state=PA"),
         ("produto/China/Parauapebas",
          "rankorientation=produto&rankpais=China&rankscope=Parauapebas+-+PA"),
+        # Terceiro cruzamento da issue: ranking de PAÍSES filtrado por produto
+        # e município. "Produtos minerais" não tem acento, então volta igual
+        # na comparação de params_ignorados.
+        ("paises/sem filtro", "rankorientation=pais"),
+        ("paises/por SEC", "rankorientation=pais&rankpaisnivel=sec&rankpaiscategoria=Produtos+minerais"),
+        ("paises/por SEC/Parauapebas",
+         "rankorientation=pais&rankpaisnivel=sec&rankpaiscategoria=Produtos+minerais&rankscope=Parauapebas+-+PA"),
+        ("paises/por SH2", "rankorientation=pais&rankpaisnivel=sh2"),
     ]
     # Modo embutido, que a página do site usa. Esconde marca, logo e seletor de
     # idioma, então o risco é esconder demais e sobrar um app sem gráfico.
@@ -255,6 +275,119 @@ def casos_comex():
             # descuido, é validação.
             "normaliza_extra": {"rankpais"},
         })
+
+    # Medidas relativas (por habitante e % do PIB). Grupo próprio, com a
+    # medida fixa na query em vez de multiplicada pelas duas: o que interessa
+    # aqui é que cada tela produza algo diferente da outra e do absoluto, não
+    # dólar contra quilo.
+    #
+    # O caso "ranking/absoluto" existe só para o "por habitante" ter com o que
+    # diferir: se os dois saírem iguais, o denominador não chegou aos dados.
+    relativas = [
+        ("ranking/absoluto", "view=ranking&medida=valor"),
+        ("ranking/por habitante", "view=ranking&medida=percapita"),
+        ("ranking/por habitante/MT", "view=ranking&medida=percapita&state=MT"),
+        ("ranking/por habitante/produtos", "view=ranking&medida=percapita&rankorientation=produto"),
+        ("tendencias/por habitante", "view=trends&medida=percapita"),
+        ("explorar/por habitante", "view=explore&medida=percapita"),
+        ("variacao/por habitante", "view=change&medida=percapita&yeara=2015&yearb=2022"),
+        ("ranking/% do PIB", "view=ranking&medida=pib"),
+        ("ranking/% do PIB/PA", "view=ranking&medida=pib&state=PA"),
+        ("ranking/% do PIB/produtos", "view=ranking&medida=pib&rankorientation=produto"),
+        ("tendencias/% do PIB", "view=trends&medida=pib"),
+        ("explorar/% do PIB", "view=explore&medida=pib"),
+        ("variacao/% do PIB", "view=change&medida=pib&yeara=2015&yearb=2020"),
+    ]
+    for nome, q in relativas:
+        casos.append({"nome": f"Relativas/{nome}", "grupo": "Medidas relativas",
+                      "query": f"lang=pt&year=2015&{q}"})
+
+    # 2023 não tem população: o IBGE não estimou no ano do Censo. A tela diz
+    # isso em vez de desenhar zero, então cai no estado de vazio da sonda.
+    casos.append({
+        "nome": "Relativas/2023 sem populacao",
+        "query": "lang=pt&year=2023&view=ranking&medida=percapita",
+    })
+
+    # O PIB do IBGE para em 2023 e o app abre depois disso, então escolher a
+    # medida move o ano. `year` já está em `normaliza`, porque o app também o
+    # recua para o último ano completo.
+    # Sem `year` na query DE PROPOSITO: o pulo vale para o ano PADRÃO do app
+    # (o último completo, hoje 2025), não para um ano que alguém escreveu no
+    # link. O app reescreve a URL com o ano a que chegou, e `year` já está em
+    # `normaliza`.
+    casos.append({
+        "nome": "Relativas/% do PIB pula o ano padrao",
+        "query": "lang=pt&view=ranking&medida=pib",
+    })
+
+    # A Composição não define a medida (ela empilha estados, e somar valores já
+    # divididos por populações diferentes soma razões). O app cai para valor, e
+    # por isso `medida` não volta como foi pedida.
+    casos.append({
+        "nome": "Relativas/Composicao cai para valor",
+        "query": "lang=pt&year=2015&view=composition&medida=percapita",
+        "normaliza_extra": {"medida"},
+        "aviso_comeca": "Por habitante não vale na Composição",
+    })
+
+    # A linha de aviso é uma só, e por um tempo a Composição a ocupou
+    # PERMANENTEMENTE com "por habitante não vale aqui", porque a condição era
+    # a tela e não a queda. O efeito era perder a ressalva do quilo justo na
+    # tela onde ela mais vale: a Composição é sempre categórica, e somar quilos
+    # entre produtos diferentes compara peso, não importância econômica.
+    casos.append({
+        "nome": "Relativas/Composicao em quilo avisa do peso",
+        "query": "lang=pt&year=2015&view=composition&medida=kg",
+        "aviso_comeca": "Somar quilos",
+    })
+    casos.append({
+        "nome": "Relativas/Composicao em valor nao avisa nada",
+        "query": "lang=pt&year=2015&view=composition",
+        "aviso_comeca": "",
+    })
+    # A faixa de anos (a sparkline embaixo do seletor) é o total da região.
+    # Ela vinha sempre do valor em dólar, em qualquer medida: em quilo o
+    # tooltip escrevia "27,2 mi t" num total em dólares, e em % do PIB
+    # escrevia o mesmo total como porcentagem. O desenho também não mudava,
+    # e por habitante ele muda de verdade — a população da região cresceu
+    # 39% na série, então a subida é bem menos íngreme.
+    casos.append({
+        "nome": "Sparkline/valor",
+        "query": "lang=pt&year=2015&view=ranking",
+        "spark_subcaminhos": 1,
+    })
+    casos.append({
+        "nome": "Sparkline/quilo",
+        "query": "lang=pt&year=2015&view=ranking&medida=kg",
+        "spark_subcaminhos": 1,
+        "spark_difere_de": "Sparkline/valor",
+    })
+    # Dois subcaminhos: 2023 não tem população (ano do Censo), e o buraco
+    # quebra o traço em vez de ligar 2022 a 2024 por uma reta que ninguém mediu.
+    casos.append({
+        "nome": "Sparkline/por habitante",
+        "query": "lang=pt&year=2015&view=ranking&medida=percapita",
+        "spark_subcaminhos": 2,
+        "spark_difere_de": "Sparkline/valor",
+    })
+    # O PIB acaba em 2023, então aqui faltam anos nas PONTAS, não no meio:
+    # um subcaminho só, mais curto.
+    casos.append({
+        "nome": "Sparkline/% do PIB",
+        "query": "lang=pt&year=2015&view=ranking&medida=pib",
+        "spark_subcaminhos": 1,
+        "spark_difere_de": "Sparkline/por habitante",
+    })
+
+    # O aviso da queda é de uma vez só: sair da Composição e voltar não o
+    # ressuscita, porque a queda não aconteceu de novo.
+    casos.append({
+        "nome": "Relativas/aviso da queda nao ressuscita",
+        "query": "lang=pt&year=2015&view=composition&medida=percapita",
+        "passos": [("clique", "#view-map"), ("clique", "#view-composition")],
+        "aviso_comeca": "",
+    })
 
     return casos
 
@@ -394,16 +527,35 @@ APPS = {
 
 # ------------------------------------------------------------------- execução
 
+# Servidor COM THREADS, e calado.
+#
+# Com o TCPServer de uma thread só, que era o que estava aqui, as requisições
+# paralelas do navegador entravam em fila: o app pede 17 arquivos de uma vez,
+# e dois deles passam de 4 MB. Isso empurrava o `networkidle` de um caso além
+# dos 30 s padrão do Playwright de vez em quando, e aí o `goto` levantava
+# exceção e derrubava a suíte INTEIRA no meio — uma rodada morreu no caso 41
+# de 110, sem nenhuma falha de app. O log de acesso ia para stderr e afogava
+# o resultado dos casos, que é o que se quer ler.
+class ServidorCalado(http.server.ThreadingHTTPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+
+
+class HandlerCalado(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+
 def serve(raiz):
-    handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(raiz))
-    socketserver.TCPServer.allow_reuse_address = True
-    srv = socketserver.TCPServer(("127.0.0.1", 0), handler)
+    handler = functools.partial(HandlerCalado, directory=str(raiz))
+    srv = ServidorCalado(("127.0.0.1", 0), handler)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     return srv, srv.server_address[1]
 
 
 def roda_app(pagina, base, app, cfg, falhas):
     assinaturas = {}  # grupo -> {assinatura: nome do caso}
+    sparks = {}       # nome do caso -> traço da faixa de anos
     erros = []
     pagina.on("pageerror", lambda e: erros.append(str(e)))
 
@@ -411,7 +563,20 @@ def roda_app(pagina, base, app, cfg, falhas):
         nome, query = caso["nome"], caso["query"]
         url = f"{base}?{query}"
         erros.clear()
-        pagina.goto(url, wait_until="networkidle")
+        # Um timeout é falha DESTE caso, não da suíte: antes a exceção subia e
+        # os 69 casos seguintes nunca rodavam. Uma segunda tentativa porque
+        # carregar 4 MB duas vezes seguidas devagar não é mais azar, é sintoma.
+        try:
+            pagina.goto(url, wait_until="networkidle")
+        except PlaywrightTimeout:
+            erros.clear()
+            try:
+                pagina.goto(url, wait_until="networkidle")
+            except PlaywrightTimeout as e:
+                falhas.append((f"{app}/{nome}",
+                               f"a página não terminou de carregar em duas tentativas: "
+                               f"{str(e).splitlines()[0]}", url))
+                continue
         if caso.get("clique"):
             pagina.click(caso["clique"])
         # Sequência de interações. A `query` sozinha só alcança estados que a
@@ -473,6 +638,40 @@ def roda_app(pagina, base, app, cfg, falhas):
                            f"o título anuncia {proibido!r} e o filtro não filtrou: {r['titulo']!r}", url))
             continue
 
+        # `aviso_comeca`: o começo do texto esperado na linha de aviso, ou ""
+        # para exigir que não haja aviso nenhum.
+        if "aviso_comeca" in caso:
+            esperado, obtido = caso["aviso_comeca"], r.get("aviso", "")
+            ok = obtido == "" if esperado == "" else obtido.startswith(esperado)
+            if not ok:
+                falhas.append((f"{app}/{nome}",
+                               f"aviso errado: esperado {esperado!r}, veio {obtido!r}", url))
+                continue
+
+        # `spark_subcaminhos`: quantos trechos o traço da faixa de anos tem.
+        # Mais de um significa buraco, que é o certo quando falta denominador.
+        if "spark_subcaminhos" in caso:
+            trechos = r.get("spark", "").count("M")
+            if trechos != caso["spark_subcaminhos"]:
+                falhas.append((f"{app}/{nome}",
+                               f"faixa de anos com {trechos} subcaminho(s), esperado "
+                               f"{caso['spark_subcaminhos']}", url))
+                continue
+
+        # `spark_difere_de`: o nome de um caso anterior cujo traço TEM que ser
+        # diferente deste. É o que pega a medida que não chega na faixa.
+        outro = caso.get("spark_difere_de")
+        if outro:
+            if outro not in sparks:
+                raise ValueError(f"{nome}: spark_difere_de aponta para {outro!r}, "
+                                 "que não rodou antes neste app")
+            if sparks[outro] == r.get("spark", ""):
+                falhas.append((f"{app}/{nome}",
+                               f"a faixa de anos desenhou o mesmo traço de {outro!r}: "
+                               "a medida não chegou nela", url))
+                continue
+        sparks[nome] = r.get("spark", "")
+
         problema = cfg["verifica"](r)
         if problema:
             falhas.append((f"{app}/{nome}", problema, url))
@@ -516,6 +715,9 @@ def main():
             total += len(cfg["casos"]())
             print(f"\n{app}:")
             pagina = nav.new_page(viewport={"width": 1280, "height": 860})
+            # 30 s é pouco para o app mais pesado numa máquina ocupada.
+            pagina.set_default_navigation_timeout(90_000)
+            pagina.set_default_timeout(30_000)
             roda_app(pagina, f"http://127.0.0.1:{porta}/{app}/", app, cfg, falhas)
             pagina.close()
         nav.close()

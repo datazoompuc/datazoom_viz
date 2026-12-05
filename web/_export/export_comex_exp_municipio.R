@@ -354,6 +354,174 @@ write_json(product_ranking, file.path(out_dir, "product_ranking.json"), auto_unb
 
 # ---- App metadata ----
 
+# ---- Denominadores para as medidas relativas ----
+#
+# Populacao e PIB por municipio e ano, para exportacao per capita e como % do
+# PIB. Um arquivo so, carregado sob demanda: quem fica em valor ou quilo nao
+# paga por ele.
+#
+# A CHAVE E O CODIGO DO IBGE, NUNCA O NOME. As tres bases escrevem o nome de
+# jeitos diferentes: o COMEX traz "Acailandia - MA" acentuado, population.rds
+# traz "Abadia de Goias - GO" sem acento nenhum. Casar por nome perde 210 dos
+# 450 municipios do app, exatamente os que tem acento, e perde calado: o join
+# devolve NA e o indicador some para quase metade da lista. Pelo codigo, os 450
+# casam em todo ano que existe.
+#
+# COBERTURA, QUE NAO E A MESMA DA BASE DE COMEX (1997-2026):
+#
+#   populacao   2001-2026, SEM 2023   o IBGE nao estimou no ano do Censo
+#   PIB         2002-2023             o IBGE publica com uns dois anos de atraso
+#
+# Nenhum dos dois e preenchido nem extrapolado. Onde nao ha denominador o
+# indicador nao existe, do mesmo jeito que o app ja trata ano parcial: um
+# numero inventado fica indistinguivel de um medido. Ver GUIA_base_long.md §4,
+# "denominador externo acaba antes da serie".
+#
+# O PIB VAI EM R$ MIL CORRENTES, como o IBGE publica, e a exportacao esta em
+# US$ FOB. A divisao entre os dois PRECISA DE CAMBIO, nao de deflator, e o
+# cambio foi de 1,10 a 5,50 no periodo. Por isso aqui so sai o PIB cru, com a
+# unidade declarada: quem montar o indicador tem que converter antes, e a
+# escolha da taxa e decisao de metodo.
+
+cods_app <- unique(as.character(base$cod_municipio))
+
+# Le a base inteira da Amazonia Legal, NAO so os municipios que exportam.
+#
+# Essa distincao e o indicador inteiro. As celulas por municipio so precisam
+# dos 450 que o app ranqueia, mas o DENOMINADOR DE ESCOPO ("por habitante da
+# Amazonia Legal", "do Para") tem que somar os 772 municipios da regiao:
+# municipio que nunca exportou continua tendo habitante e continua tendo PIB.
+#
+# Restringir os dois aos 450 infla o indicador agregado, e muito onde poucos
+# municipios exportam: no Maranhao sao 49 de 181, e o denominador sai 43%
+# menor, o que empurra o numero 76% para cima com "Total exportado no ano"
+# escrito do lado. Na regiao inteira sao 22,1 de 26,5 milhoes de habitantes.
+le_denominador <- function(caminho, coluna, rotulo) {
+  d <- readRDS(caminho) %>%
+    filter(nivel == "municipio", amazonia_legal == 1) %>%
+    transmute(cod = as.character(cod_ibge), uf = uf, ano = as.integer(ano),
+              valor = .data[[coluna]]) %>%
+    filter(!is.na(valor))
+  if (anyDuplicated(d[c("cod", "ano")]) > 0) {
+    stop(rotulo, ": mais de uma linha para o mesmo municipio e ano")
+  }
+  # Nada e descartado por ano incompleto, e isso e deliberado: municipio novo
+  # nao tem denominador antes de existir. Mojui dos Campos foi instalado em
+  # 2013, entao 2001 tem 447 dos 450 e isso esta CERTO. Uma regra de "so entra
+  # ano completo" jogaria fora uma decada de dado bom de 447 municipios por
+  # causa de tres que ainda nao tinham sido criados. Cada par municipio-ano que
+  # existe entra; o que nao existe simplesmente nao esta nas celulas, e o app
+  # nao mostra o indicador ali.
+  #
+  # O aviso abaixo continua, porque ano baixado pela metade tem a mesma cara.
+  # Quem separa os dois casos e a ordem de grandeza: faltar um punhado e
+  # municipio novo, faltar muito e download truncado. As bases de origem ja tem
+  # conferencia propria para isso (ver data-raw/README_population_data.md).
+  n_amz <- length(unique(d$cod))
+  ralos <- d %>% count(ano) %>% filter(n < 0.95 * n_amz)
+  if (nrow(ralos)) {
+    message(sprintf(" - %s: ANO RALO, conferir se a base de origem baixou inteira: %s",
+                    rotulo,
+                    paste(sprintf("%d (%d de %d)", ralos$ano, ralos$n, n_amz),
+                          collapse = ", ")))
+  }
+  d
+}
+
+# Os agregados saem prontos do R, somados sobre a Amazonia Legal inteira, em
+# vez de o navegador soma-los a partir das celulas. As celulas so tem os 450
+# municipios do app, entao somar la daria justamente o denominador errado que
+# este bloco existe para evitar.
+agrega <- function(d) {
+  list(
+    regiao = d %>% group_by(ano) %>% summarise(v = round(sum(valor)), .groups = "drop") %>%
+      arrange(ano) %>% as.matrix() %>% unname(),
+    # Por UF NAO vai como matriz: as.matrix() numa tabela com coluna de texto
+    # converte TUDO para texto, e o ano viraria "2001" e o valor " 574355",
+    # com espaco de alinhamento. Sai como lista de registros, que o jsonlite
+    # escreve com os tipos certos.
+    uf = d %>% group_by(uf, ano) %>% summarise(v = round(sum(valor)), .groups = "drop") %>%
+      arrange(uf, ano)
+  )
+}
+
+den_pop <- le_denominador("data/population.rds", "populacao", "populacao")
+den_pib <- le_denominador("data/pibmunic.rds", "pib", "pib")
+
+# O cambio viaja junto com o PIB, nao convertido nele.
+#
+# O PIB sai em R$ mil, como o IBGE publica, e a taxa sai do lado. Quem divide
+# e o navegador: pib * 1000 / cambio_medio[ano] da o PIB em US$, na mesma
+# moeda da exportacao. Guardar o PIB ja convertido seria menos codigo no app e
+# pior em tudo o mais. Assim quem abrir o JSON ve as duas coisas que a conta
+# usou, a taxa aparece no tooltip para a conversao nao ser invisivel, e trocar
+# de serie cambial no futuro nao obriga a reexportar o PIB.
+#
+# Sao 30 linhas: o arquivo nao sente.
+cambio <- readRDS("data/cambio_anual.rds") %>%
+  transmute(ano = as.integer(ano), cambio_medio)
+
+# Ano de PIB sem cambio nao tem como virar indicador, e sumir calado seria o
+# pior jeito de descobrir isso.
+sem_cambio <- setdiff(unique(den_pib$ano), cambio$ano)
+if (length(sem_cambio)) {
+  stop("anos com PIB e sem cambio (rodar data-raw/cambio.R): ",
+       paste(sort(sem_cambio), collapse = ", "))
+}
+
+# O nome do municipio vem da base de COMEX, que e a que o app usa como chave em
+# todos os outros arquivos. Traduzir o codigo aqui evita que o app tenha que
+# conhecer codigo nenhum.
+nome_de <- base %>% distinct(cod = as.character(cod_municipio), municipio)
+if (anyDuplicated(nome_de$cod) > 0) stop("o mesmo codigo de municipio com dois nomes na base")
+
+denom_municipios <- sort(unique(nome_de$municipio))
+celulas <- function(d) {
+  d %>%
+    inner_join(nome_de, by = "cod") %>%
+    transmute(municipio_idx = match(municipio, denom_municipios) - 1L,
+              ano = ano, valor = round(valor)) %>%
+    arrange(municipio_idx, ano) %>%
+    as.matrix() %>%
+    unname()
+}
+
+denominadores <- list(
+  municipios = denom_municipios,
+  # Declarada no arquivo para o app nao ter que lembrar de cor, e para quem
+  # abrir o JSON ver o que esta dividindo o que.
+  unidades = list(
+    populacao = "habitantes",
+    pib = "R$ mil correntes",
+    cambio = "R$ por US$, media anual da PTAX de venda"
+  ),
+  anos_populacao = sort(unique(den_pop$ano)),
+  anos_pib = sort(unique(den_pib$ano)),
+  # Celulas: so os municipios do app, que sao os unicos que ele ranqueia.
+  populacao = celulas(den_pop),
+  pib = celulas(den_pib),
+  # Agregados: a Amazonia Legal INTEIRA, inclusive quem nunca exportou.
+  # [ano, valor] na regiao, [uf, ano, valor] por estado.
+  agregados = list(populacao = agrega(den_pop), pib = agrega(den_pib)),
+  # [ano, taxa], so dos anos que o PIB alcanca: o cambio vai ate 2026 e nao ha
+  # o que fazer com a taxa de um ano sem PIB.
+  cambio = cambio %>%
+    filter(ano %in% den_pib$ano) %>%
+    arrange(ano) %>%
+    as.matrix() %>%
+    unname()
+)
+
+write_json(denominadores, file.path(out_dir, "denominadores.json"), auto_unbox = TRUE)
+
+cat(sprintf(" - denominadores: populacao %d-%d (sem %s), pib %d-%d (cambio %.2f a %.2f), %d municipios nas celulas, %d na Amazonia Legal\n",
+            min(denominadores$anos_populacao), max(denominadores$anos_populacao),
+            paste(setdiff(seq(min(denominadores$anos_populacao), max(denominadores$anos_populacao)),
+                          denominadores$anos_populacao), collapse = ", "),
+            min(denominadores$anos_pib), max(denominadores$anos_pib),
+            min(denominadores$cambio[, 2]), max(denominadores$cambio[, 2]),
+            length(denom_municipios), length(unique(den_pop$cod))))
+
 dictionary <- list(
   year_inicio = year_inicio,
   year_final = year_final,
@@ -505,6 +673,7 @@ cat("Exported:\n",
     " -", file.path(out_dir, "municipality_composition_pais.json"), "\n",
     " -", file.path(out_dir, "paises.json"), "\n",
     " -", file.path(out_dir, "municipality_sh2_pais.json"), "\n",
+    " -", file.path(out_dir, "denominadores.json"), "\n",
     " -", file.path(out_dir, "dictionary.json"), "\n",
     " -", file.path(map_out_dir, "municipalities.geojson"), "\n",
     " -", file.path(map_out_dir, "states_boundary.geojson"), "\n",
