@@ -1120,6 +1120,19 @@
   // Aviso de uma vez so: fica ate a pessoa mexer no ano ou na medida de novo.
   let avisoAnoAjustado = null;
 
+  // A mesma ideia para a queda de medida relativa -> valor que a Composicao
+  // forca. O aviso explica uma coisa que ACABOU de acontecer, entao ele e
+  // transitorio: se ficasse ligado enquanto a tela fosse a Composicao, ele
+  // ocuparia para sempre a unica linha de aviso e engoliria a ressalva do
+  // quilo, que e justamente a tela onde ela mais vale (a Composicao e sempre
+  // categorica). Os dois botoes desabilitados continuam explicando a
+  // indisponibilidade no title.
+  //
+  // Guarda a TELA onde a queda aconteceu, nao um booleano: o init chama
+  // setView() depois de ler a URL, e um booleano morreria ali, deixando sem
+  // aviso quem abrisse ?view=composition&medida=percapita direto.
+  let avisoMedidaCaiu = null;
+
   // Ao ESCOLHER uma medida relativa, se o ano corrente nao tiver denominador,
   // vai para o ultimo que tem.
   //
@@ -2295,7 +2308,10 @@
     const decodedMunis = qMunis ? qMunis.split("|").filter((m) => totalsByMunicipio.has(m)) : [];
     state.exploreMunis = decodedMunis.length ? decodedMunis : computeTrendMunicipalities(5);
     state.medida = MEDIDAS.includes(params.get("medida")) ? params.get("medida") : "valor";
-    if (medidaRelativa() && !medidaRelativaVale(state.view)) state.medida = "valor";
+    if (medidaRelativa() && !medidaRelativaVale(state.view)) {
+      state.medida = "valor";
+      avisoMedidaCaiu = state.view;
+    }
     state.exploreLog = qLog === "1";
     // Mutually exclusive (see the checkbox handlers below) — a hand-built
     // URL requesting both falls back to log, since that's the one most
@@ -2847,6 +2863,7 @@
     if (!MEDIDAS.includes(medida) || medida === state.medida) return;
     if (medida !== "valor" && medida !== "kg" && !medidaRelativaVale(state.view)) return;
     avisoAnoAjustado = null;
+    avisoMedidaCaiu = null;
     trocaDeMedidaPendente = true;
     state.medida = medida;
     // Reconstrói a partir do que já está em memória: sem fetch, sem
@@ -2904,7 +2921,7 @@
       const t = I18N[state.lang];
       let texto = null;
       if (avisoAnoAjustado) texto = avisoAnoAjustado;
-      else if (!medidaRelativaVale(state.view)) texto = t.medida_percapita_indisponivel;
+      else if (avisoMedidaCaiu === state.view) texto = t.medida_percapita_indisponivel;
       else if (state.medida === "pib") texto = t.medida_pib_ressalva;
       else if (state.medida === "kg" && orientacaoCategorica) texto = t.medida_hint_produto;
       hint.classList.toggle("hidden", !texto);
@@ -2923,7 +2940,11 @@
     // A medida e global e nem toda tela a define. Cair para valor sem dizer
     // nada deixaria o grafico certo com o botao mentindo, entao a queda
     // aparece no aviso embaixo dos botoes (ver aplicarMedida).
-    if (medidaRelativa() && !medidaRelativaVale(view)) state.medida = "valor";
+    if (avisoMedidaCaiu !== view) avisoMedidaCaiu = null;
+    if (medidaRelativa() && !medidaRelativaVale(view)) {
+      state.medida = "valor";
+      avisoMedidaCaiu = view;
+    }
     document.getElementById("view-ranking").classList.toggle("active", view === "ranking");
     document.getElementById("view-composition").classList.toggle("active", view === "composition");
     document.getElementById("view-change").classList.toggle("active", view === "change");

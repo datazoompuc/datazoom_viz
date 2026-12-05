@@ -142,6 +142,13 @@ SONDA_COMEX = """() => {
       : (vazio ? 'ranking vazio' : null),
     carregando: /Carregando|Loading/.test(w.textContent),
     titulo: (document.getElementById('plot-title') || {}).textContent || '',
+    // A linha de aviso embaixo dos botões de medida. Ela é uma só e os
+    // avisos disputam o lugar: um deles sempre ligado some com os outros,
+    // que foi o que aconteceu com a ressalva do quilo na Composição.
+    aviso: (() => {
+      const h = document.getElementById('medida-hint');
+      return h && h.getClientRects().length ? h.textContent.trim() : '';
+    })(),
     efetiva: location.search,
   };
 }"""
@@ -316,6 +323,31 @@ def casos_comex():
         "nome": "Relativas/Composicao cai para valor",
         "query": "lang=pt&year=2015&view=composition&medida=percapita",
         "normaliza_extra": {"medida"},
+        "aviso_comeca": "Por habitante não vale na Composição",
+    })
+
+    # A linha de aviso é uma só, e por um tempo a Composição a ocupou
+    # PERMANENTEMENTE com "por habitante não vale aqui", porque a condição era
+    # a tela e não a queda. O efeito era perder a ressalva do quilo justo na
+    # tela onde ela mais vale: a Composição é sempre categórica, e somar quilos
+    # entre produtos diferentes compara peso, não importância econômica.
+    casos.append({
+        "nome": "Relativas/Composicao em quilo avisa do peso",
+        "query": "lang=pt&year=2015&view=composition&medida=kg",
+        "aviso_comeca": "Somar quilos",
+    })
+    casos.append({
+        "nome": "Relativas/Composicao em valor nao avisa nada",
+        "query": "lang=pt&year=2015&view=composition",
+        "aviso_comeca": "",
+    })
+    # O aviso da queda é de uma vez só: sair da Composição e voltar não o
+    # ressuscita, porque a queda não aconteceu de novo.
+    casos.append({
+        "nome": "Relativas/aviso da queda nao ressuscita",
+        "query": "lang=pt&year=2015&view=composition&medida=percapita",
+        "passos": [("clique", "#view-map"), ("clique", "#view-composition")],
+        "aviso_comeca": "",
     })
 
     return casos
@@ -534,6 +566,16 @@ def roda_app(pagina, base, app, cfg, falhas):
             falhas.append((f"{app}/{nome}",
                            f"o título anuncia {proibido!r} e o filtro não filtrou: {r['titulo']!r}", url))
             continue
+
+        # `aviso_comeca`: o começo do texto esperado na linha de aviso, ou ""
+        # para exigir que não haja aviso nenhum.
+        if "aviso_comeca" in caso:
+            esperado, obtido = caso["aviso_comeca"], r.get("aviso", "")
+            ok = obtido == "" if esperado == "" else obtido.startswith(esperado)
+            if not ok:
+                falhas.append((f"{app}/{nome}",
+                               f"aviso errado: esperado {esperado!r}, veio {obtido!r}", url))
+                continue
 
         problema = cfg["verifica"](r)
         if problema:
