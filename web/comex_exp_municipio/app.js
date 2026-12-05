@@ -986,43 +986,59 @@
     return denominadoresPromise;
   }
 
-  // Os agregados por UF e da regiao sao somados aqui, uma vez, em vez de a
-  // cada render. Dependem de municipioMeta, que ja existe quando este fetch
-  // acontece (ele so e disparado por uma escolha do usuario, depois do init).
+  // Monta os indices de denominador, uma vez por carga.
   //
-  // O PIB e CONVERTIDO AQUI, de R$ mil para US$, pela media anual da PTAX que
-  // viaja no mesmo arquivo. O export manda os dois ingredientes separados de
-  // proposito, para quem abrir o JSON ver a conta; quem a faz e este laco, uma
-  // vez, em vez de cada consumidor lembrar da moeda.
+  // O PIB e CONVERTIDO AQUI, de R$ mil para US$, pela media anual que viaja no
+  // mesmo arquivo. O export manda os dois ingredientes separados de proposito,
+  // para quem abrir o JSON ver a conta; quem a faz e este laco, uma vez, em
+  // vez de cada consumidor lembrar da moeda.
   function indexarDenominadores() {
     const cambio = new Map(denominadores.cambio.map(([ano, taxa]) => [ano, taxa]));
 
-    const monta = (celulas, anos, converte) => {
-      const porMuni = new Map(), porUf = new Map(), regiao = new Map();
+    const monta = (celulas, agregados, anos, converte) => {
+      // Celulas: o denominador de UMA entidade. So os municipios que o app
+      // ranqueia, que sao os que exportam.
+      const porMuni = new Map();
       for (const [idx, ano, bruto] of celulas) {
         const v = converte(bruto, ano);
         if (!(v > 0)) continue;
-        const municipio = denominadores.municipios[idx];
-        porMuni.set(municipio + "\u0000" + ano, v);
-        regiao.set(ano, (regiao.get(ano) || 0) + v);
-        const meta = municipioMeta.get(municipio);
-        if (meta) {
-          const k = meta.uf + "\u0000" + ano;
-          porUf.set(k, (porUf.get(k) || 0) + v);
-        }
+        porMuni.set(denominadores.municipios[idx] + "\u0000" + ano, v);
       }
+
+      // Agregados: o denominador de um ESCOPO. Vem prontos do export, somados
+      // sobre a Amazonia Legal inteira.
+      //
+      // Soma-los aqui a partir das celulas seria o erro: elas tem 450
+      // municipios e a regiao tem 773. Municipio que nunca exportou continua
+      // tendo habitante. Dividir por 22,1 milhoes em vez de 26,5 infla o
+      // indicador da regiao em 20%, e no Maranhao, onde 49 dos 181 municipios
+      // exportam, em 76%. Era assim que estava, e nada na tela denunciava.
+      const porUf = new Map();
+      for (const r of agregados.uf) {
+        const v = converte(r.v, r.ano);
+        if (v > 0) porUf.set(r.uf + "\u0000" + r.ano, v);
+      }
+      const regiao = new Map();
+      for (const [ano, bruto] of agregados.regiao) {
+        const v = converte(bruto, ano);
+        if (v > 0) regiao.set(ano, v);
+      }
+
       return { porMuni, porUf, regiao, anos: new Set(anos) };
     };
 
+    const emDolar = (v, ano) => (cambio.has(ano) ? (v * 1000) / cambio.get(ano) : 0);
+
     denomPorMedida = {
       percapita: {
-        ...monta(denominadores.populacao, denominadores.anos_populacao, (v) => v),
+        ...monta(denominadores.populacao, denominadores.agregados.populacao,
+                 denominadores.anos_populacao, (v) => v),
         // Per capita devolve US$ por habitante, nao uma porcentagem.
         porcento: false
       },
       pib: {
-        ...monta(denominadores.pib, denominadores.anos_pib,
-                 (v, ano) => (cambio.has(ano) ? (v * 1000) / cambio.get(ano) : 0)),
+        ...monta(denominadores.pib, denominadores.agregados.pib,
+                 denominadores.anos_pib, emDolar),
         porcento: true
       }
     };
@@ -3689,9 +3705,14 @@
       const m = new Map();
       for (const [ano, valor] of anos) {
         const v = aplicaDenominador(valor, denomDaChave(chave, ano));
-        if (v != null) m.set(ano, v);
+        // null EXPLICITO, nao ausente. A fonte tinha valor nesse ano e quem
+        // faltou foi o denominador. Omitir misturava esse caso com "nao
+        // exportou", e todo consumidor faz `|| 0`: Ipiranga do Norte, que
+        // exportou US$ 4,1 mi em 2004 e so tem PIB a partir de 2005, aparecia
+        // com "2004: 0,0%" na Variacao. Zero inventado onde nao ha conta.
+        m.set(ano, v == null ? null : v);
       }
-      if (m.size) out.set(chave, m);
+      if ([...m.values()].some((v) => v != null)) out.set(chave, m);
     }
     return out;
   }
@@ -4407,8 +4428,14 @@
     for (const [municipio, meta] of municipioMeta) {
       if (uf && meta.uf !== uf) continue;
       const years = dataSource.get(municipio);
-      const valueA = (years && years.get(yearA)) || 0;
-      const valueB = (years && years.get(yearB)) || 0;
+      const brutoA = years && years.get(yearA);
+      const brutoB = years && years.get(yearB);
+      // Em medida relativa, null quer dizer "sem denominador neste ano".
+      // Comparar dois anos com um deles sem conta nao da variacao nenhuma, e
+      // tratar como zero daria "caiu 100%" ou "subiu do nada".
+      if (medidaRelativa() && (brutoA === null || brutoB === null)) continue;
+      const valueA = brutoA || 0;
+      const valueB = brutoB || 0;
       rows.push({ municipio, valueA, valueB, delta: valueB - valueA });
     }
     rows.sort((a, b) => b.delta - a.delta);
@@ -4908,9 +4935,7 @@
 
     if (state.trendsOrientation !== "municipio") {
       const level = nivelCategoria(state.trendsOrientation, state.trendsProdutoLevel);
-      const dataSource = normalizaDataSource(
-        trendsProdutoDataSource(),
-        (_chave, ano) => denomDoEscopo(state.trendsScope, state.uf, ano));
+      const dataSource = trendsFonteNaMedida();
       if (!dataSource) {
         grid.innerHTML = `<div class="prodrank-loading">${loadingMarkup()}</div>`;
         ensureLevelLoaded(level).then(() => {
@@ -4928,7 +4953,7 @@
       return;
     }
 
-    const dataSource = normalizaDataSource(trendsDataSource(), (municipio, ano) => denomDe(municipio, ano));
+    const dataSource = trendsFonteNaMedida();
     if (!dataSource) {
       grid.innerHTML = `<div class="prodrank-loading">${loadingMarkup()}</div>`;
       const level = state.trendsAggLevel;
@@ -4958,7 +4983,11 @@
       // zero. A linha liga 2022 a 2024 direto, e o marcador some naquele ano
       // (positionTrendMarker ja trata serie sem o ano corrente).
       if (anoSemDenominador(y)) continue;
-      series.push({ year: y, value: years.get(y) || 0 });
+      const v = years.get(y);
+      // null = esta entidade nao tem denominador neste ano, ainda que o ano
+      // tenha para as outras. Pula, igual ao buraco global.
+      if (v === null) continue;
+      series.push({ year: y, value: v || 0 });
     }
     const values = series.map((d) => d.value);
     const minV = Math.min(...values);
@@ -5027,8 +5056,24 @@
 
   // Repositions each card's selected-year marker without rebuilding the
   // grid — called on every autoplay tick, so it needs to be cheap.
+  // A fonte de Tendencias ja na medida corrente. renderTrends e
+  // updateTrendsMarkers PRECISAM usar esta mesma funcao.
+  //
+  // updateTrendsMarkers roda a cada passo do seletor de ano e a cada tique do
+  // play, porque applyYear chama ela em vez de render(). Enquanto ela lia a
+  // fonte crua, o primeiro arrasto do ano trocava o numero do cartao pelo
+  // valor ABSOLUTO: "US$ 18,0 mil" por habitante virava "US$ 428,0 mi", e em
+  // % do PIB virava "427.966.710,0%". O marcador ia junto, porque o min/max
+  // dele saia da serie absoluta.
+  function trendsFonteNaMedida() {
+    return state.trendsOrientation !== "municipio"
+      ? normalizaDataSource(trendsProdutoDataSource(),
+                            (_chave, ano) => denomDoEscopo(state.trendsScope, state.uf, ano))
+      : normalizaDataSource(trendsDataSource(), (municipio, ano) => denomDe(municipio, ano));
+  }
+
   function updateTrendsMarkers() {
-    const dataSource = state.trendsOrientation !== "municipio" ? trendsProdutoDataSource() : trendsDataSource();
+    const dataSource = trendsFonteNaMedida();
     if (!dataSource) return; // SH2 mid-load — renderTrends() owns showing the loading state
     const grid = document.getElementById("trends-grid");
     for (const card of grid.children) {
@@ -5036,13 +5081,18 @@
       const years = dataSource.get(key);
       if (!years) continue;
       const valueEl = card.querySelector('[data-role="value"]');
-      if (valueEl) valueEl.textContent = fmtAbbrev(years.get(state.year) || 0);
+      if (valueEl) {
+        valueEl.textContent = anoSemDenominador(state.year)
+          ? "—" : fmtAbbrev(years.get(state.year) || 0);
+      }
       const value = years.get(state.year);
       const marker = card.querySelector('[data-role="marker"]');
       if (!marker) continue;
       if (value === undefined) { marker.setAttribute("opacity", "0"); continue; }
-      const series = [];
-      for (let y = dictionary.year_inicio; y <= dictionary.year_final; y++) series.push(years.get(y) || 0);
+      // Mesmos anos que buildTrendCard desenhou: em medida relativa a serie
+      // pula os anos sem denominador, e um min/max sobre o intervalo inteiro
+      // poria o marcador numa altura que nao tem relacao com a linha.
+      const series = anosDaSerie().map((y) => years.get(y) || 0);
       const minV = Math.min(...series);
       const maxV = Math.max(...series);
       const xFor = (year) => ((year - dictionary.year_inicio) / (dictionary.year_final - dictionary.year_inicio)) * TREND_SPARK_W;
@@ -5096,7 +5146,12 @@
 
     return state.exploreMunis.map((municipio, i) => {
       const yearMap = dataSource.get(municipio);
-      const raw = years.map((y) => (yearMap ? yearMap.get(y) || 0 : 0));
+      // Cada serie tem os SEUS anos: null quer dizer que esta entidade nao
+      // tem denominador naquele ano, ainda que as outras tenham, e o ponto
+      // sai em vez de virar zero. A linha liga os vizinhos, e xFor usa o ano
+      // de verdade, entao a posicao no eixo continua certa.
+      const anos = years.filter((y) => !yearMap || yearMap.get(y) !== null);
+      const raw = anos.map((y) => (yearMap ? yearMap.get(y) || 0 : 0));
       const first = raw[0];
       // Indexing to a zero base is undefined (not "no growth" — the flat
       // 0/0=0 fallback would misrepresent a municipality that grew from
@@ -5106,7 +5161,7 @@
       const values = state.exploreIndex && !undefinedIndex
         ? raw.map((v) => (v / first) * 100)
         : raw;
-      return { key: municipio, label: municipio, color: CATEGORY_COLORS[i % CATEGORY_COLORS.length], years, values, undefinedIndex };
+      return { key: municipio, label: municipio, color: CATEGORY_COLORS[i % CATEGORY_COLORS.length], years: anos, values, undefinedIndex };
     });
   }
 
@@ -5124,7 +5179,12 @@
 
     return state.exploreProdutos.map((produto, i) => {
       const yearMap = dataSource.get(produto);
-      const raw = years.map((y) => (yearMap ? yearMap.get(y) || 0 : 0));
+      // Cada serie tem os SEUS anos: null quer dizer que esta entidade nao
+      // tem denominador naquele ano, ainda que as outras tenham, e o ponto
+      // sai em vez de virar zero. A linha liga os vizinhos, e xFor usa o ano
+      // de verdade, entao a posicao no eixo continua certa.
+      const anos = years.filter((y) => !yearMap || yearMap.get(y) !== null);
+      const raw = anos.map((y) => (yearMap ? yearMap.get(y) || 0 : 0));
       const first = raw[0];
       const undefinedIndex = state.exploreIndex && first === 0;
       const values = state.exploreIndex && !undefinedIndex
@@ -5135,7 +5195,7 @@
         label: categoryShortLabelFor(level, produto),
         fullLabel: categoryLabelFor(level, produto),
         color: CATEGORY_COLORS[i % CATEGORY_COLORS.length],
-        years, values, undefinedIndex
+        years: anos, values, undefinedIndex
       };
     });
   }
@@ -5330,9 +5390,17 @@
       }
 
       const series = buildExploreSeries();
-      const idx = year - dictionary.year_inicio;
+      // `values` e indexado pela POSICAO em s.years, nao pelo ano. Em medida
+      // relativa a serie pula os anos sem denominador, entao `ano -
+      // year_inicio` passou a apontar para outro ano: com per capita o desvio
+      // e de 4 posicoes (a populacao comeca em 2001), e cresce depois do
+      // buraco de 2023. O hover em 2005 mostrava o valor de 2009.
       const rowsHtml = series
-        .map((s) => ({ label: s.label, color: s.color, valor: s.values[idx] }))
+        .map((s) => {
+          const j = s.years.indexOf(year);
+          return { label: s.label, color: s.color, valor: j < 0 ? null : s.values[j] };
+        })
+        .filter((r) => r.valor != null)
         .sort((a, b) => b.valor - a.valor)
         .map((r) => `<div style="display:flex;align-items:center;gap:6px;"><span style="width:8px;height:8px;border-radius:2px;background:${r.color};display:inline-block;flex:0 0 auto;"></span><span style="flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${r.label}</span><span style="flex:0 0 auto;padding-left:8px;">${state.exploreIndex ? r.valor.toFixed(0) : fmtAbbrev(r.valor)}</span></div>`)
         .join("");
