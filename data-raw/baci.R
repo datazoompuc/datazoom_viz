@@ -1,20 +1,25 @@
 # Carrega os pacotes
 library(tidyverse)
-library(data.table)
 library(datazoom.amazonia)
 
 if (!dir.exists("data")) {
   stop("Pasta 'data/' não encontrada. Rode o script a partir da raiz do repositório (datazoom_viz).")
 }
 
-# Robustez de download
-options(
-  timeout = max(36000, getOption("timeout")),
-  download.file.method = "curl",
-  download.file.extra = "-L -C - --retry 30 --retry-all-errors --retry-delay 5 --ssl-no-revoke"
-)
+faltando <- c("file_cache_set", "file_cache_key", "dataset_url", "dataset_meta", "parse_years") |>
+  purrr::discard(exists, envir = asNamespace("datazoom.amazonia"))
+if (length(faltando) > 0) {
+  stop("Atualize o pacote: remotes::install_github('datazoompuc/datazoom.amazonia')")
+}
 
+# Robustez de download
 com_tentativas <- function(f, tentativas = 3) {
+  old_opts <- options(
+    download.file.method = "curl",
+    download.file.extra = "-L -C - --retry 30 --retry-all-errors --retry-delay 5 --speed-limit 5000 --speed-time 60"
+  )
+  on.exit(options(old_opts), add = TRUE)
+
   for (i in seq_len(tentativas)) {
     res <- tryCatch(f(), error = function(e) {
       message("Tentativa ", i, " de ", tentativas, " falhou: ", conditionMessage(e))
@@ -29,6 +34,7 @@ com_tentativas <- function(f, tentativas = 3) {
 # Parâmetros de ano
 ano_inicial <- 1995
 ano_final_manual <- NULL
+arquivo_saida <- "./data/baci.rds"
 
 # Obtém os anos disponíveis dinamicamente do manifest
 anos_fonte <- datazoom.amazonia:::parse_years(
@@ -40,20 +46,38 @@ if (length(anos_fonte) == 0) {
 ultimo_ano <- if (is.null(ano_final_manual)) max(anos_fonte) else ano_final_manual
 anos <- anos_fonte[anos_fonte >= ano_inicial & anos_fonte <= ultimo_ano]
 
-# Download do zip com retomada e registro no cache
+# Download do zip com retomada por versão e registro no cache do pacote
 url_baci <- datazoom.amazonia:::dataset_url("baci", "HS92")
-dir_baci <- file.path(dirname(tempdir()), "baci_cache")
-dir.create(dir_baci, showWarnings = FALSE)
+versao_baci <- sub("^BACI_[^_]+_", "", tools::file_path_sans_ext(basename(url_baci)))
+pasta_cache_raiz <- file.path(dirname(tempdir()), "baci_cache")
+dir_baci <- file.path(pasta_cache_raiz, versao_baci)
+dir.create(dir_baci, recursive = TRUE, showWarnings = FALSE)
 zip_baci <- file.path(dir_baci, basename(url_baci))
 
 com_tentativas(function() {
-  if (length(list.files(dir_baci, pattern = "\\.csv$")) < length(anos)) {
+  csvs_anos <- function() list.files(dir_baci, pattern = "^BACI_HS92_Y[0-9]{4}_.*\\.csv$")
+  if (!file.exists(zip_baci) || length(csvs_anos()) < length(anos)) {
     status <- utils::download.file(url = url_baci, destfile = zip_baci, method = "curl", quiet = FALSE)
     if (!identical(status, 0L)) stop("download.file retornou status ", status)
-    utils::unzip(zip_baci, exdir = dir_baci)
+    tryCatch(
+      utils::unzip(zip_baci, exdir = dir_baci),
+      warning = function(w) {
+        unlink(zip_baci)
+        unlink(list.files(dir_baci, pattern = "\\.csv$", full.names = TRUE))
+        stop("Falha ao descompactar o zip do BACI: ", conditionMessage(w), call. = FALSE)
+      },
+      error = function(e) {
+        unlink(zip_baci)
+        unlink(list.files(dir_baci, pattern = "\\.csv$", full.names = TRUE))
+        stop("Falha ao descompactar o zip do BACI: ", conditionMessage(e), call. = FALSE)
+      }
+    )
   }
-  if (length(list.files(dir_baci, pattern = "\\.csv$")) == 0) {
-    stop("Nenhum CSV encontrado após descompactar o zip do BACI.")
+  n_csv <- length(csvs_anos())
+  if (n_csv < length(anos)) {
+    unlink(zip_baci)
+    unlink(list.files(dir_baci, pattern = "\\.csv$", full.names = TRUE))
+    stop("Encontrados ", n_csv, " CSVs anuais após descompactar o zip do BACI (esperados ao menos ", length(anos), ").")
   }
   datazoom.amazonia:::file_cache_set(
     datazoom.amazonia:::file_cache_key(url_baci, ".zip"),
@@ -101,8 +125,14 @@ stopifnot(
   isTRUE(all.equal(sum(world_trade_sh4$valor_total), soma_bruta))
 )
 
-# Salva o RDS final
-saveRDS(
-  world_trade_sh4,
-  file = "./data/auxiliar_exportacoes_totais_produtos_sh4_selecionados_baci.rds"
+# Salva o RDS final e limpa o cache temporário do BACI
+saveRDS(world_trade_sh4, file = arquivo_saida)
+unlink(pasta_cache_raiz, recursive = TRUE)
+
+message(
+  "Base salva em ", arquivo_saida, ": ",
+  nrow(world_trade_sh4), " linhas | anos: ",
+  min(world_trade_sh4$ano), "-", max(world_trade_sh4$ano),
+  " | SH4: ", dplyr::n_distinct(world_trade_sh4$cod_sh4),
+  " | tamanho: ", round(file.size(arquivo_saida) / 1024, 1), " KB"
 )

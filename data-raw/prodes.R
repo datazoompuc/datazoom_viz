@@ -7,14 +7,19 @@ if (!dir.exists("data")) {
     )
 }
 
-# Robustez de download
-options(
-    timeout = max(3600, getOption("timeout")),
-    download.file.method = "curl",
-    download.file.extra = "-L -C - --retry 30 --retry-all-errors --retry-delay 3 --speed-limit 5000 --speed-time 60"
-)
+ns_dza <- asNamespace("datazoom.amazonia")
+if (!all(vapply(c("dataset_meta", "parse_years"), exists, logical(1), envir = ns_dza))) {
+    stop("Atualize o pacote: remotes::install_github('datazoompuc/datazoom.amazonia')")
+}
 
+# Robustez de download
 com_tentativas <- function(f, tentativas = 3) {
+    old_opts <- options(
+        download.file.method = "curl",
+        download.file.extra = "--retry 30 --retry-all-errors --retry-delay 3 --speed-limit 5000 --speed-time 60"
+    )
+    on.exit(options(old_opts), add = TRUE)
+
     for (i in seq_len(tentativas)) {
         res <- tryCatch(f(), error = function(e) {
             message("Tentativa ", i, " de ", tentativas, " falhou: ", conditionMessage(e))
@@ -26,21 +31,66 @@ com_tentativas <- function(f, tentativas = 3) {
     stop("Download do PRODES falhou após ", tentativas, " tentativas.", call. = FALSE)
 }
 
+# Padroniza tipos de coluna: códigos em texto, áreas sem classe 'units' e ano inteiro
+padronizar_prodes <- function(df) {
+    df <- data.table::copy(units::drop_units(df))
+    df$cod_ibge   <- sprintf("%07d", as.integer(df$cod_ibge))
+    df$cod_uf     <- sprintf("%02d", as.integer(df$cod_uf))
+    df$cod_regiao <- as.character(as.integer(df$cod_regiao))
+    df$ano        <- as.integer(df$ano)
+    df
+}
+
+# Conferências antes de gravar cada base
+conferir_prodes <- function(df, col_area, anos_esperados) {
+    stopifnot(
+        nrow(df) > 0,
+        !anyDuplicated(df, by = c("cod_ibge", "ano")),
+        !anyNA(df),
+        is.character(df$cod_ibge),
+        all(nchar(df$cod_ibge) == 7),
+        is.character(df$cod_uf),
+        is.character(df$cod_regiao),
+        is.integer(df$ano),
+        !inherits(df$area_km2, "units"),
+        !inherits(df[[col_area]], "units"),
+        all(df[[col_area]] >= 0),
+        setequal(unique(df$ano), anos_esperados)
+    )
+}
+
+resumo_prodes <- function(df, arquivo) {
+    anos_df <- sort(unique(df$ano))
+    faixa <- if (length(anos_df) == 1) {
+        as.character(anos_df)
+    } else {
+        paste0(min(anos_df), "-", max(anos_df))
+    }
+    message(
+        sprintf(
+            "  %-40s %6d linhas | anos: %-9s | municípios: %d | %.1f KB",
+            arquivo,
+            nrow(df),
+            faixa,
+            length(unique(df$cod_ibge)),
+            file.size(arquivo) / 1024
+        )
+    )
+}
+
 # Parâmetros de ano
 ano_inicial <- 2007
 ano_final_manual <- NULL
 
 # Obtém os anos disponíveis dinamicamente
 anos_disponiveis <- function(dataset) {
-    anos_fonte <- datazoom.amazonia:::parse_years(datazoom.amazonia:::dataset_meta("prodes", dataset, "available_time"))
+    anos_fonte <- datazoom.amazonia:::parse_years(
+        datazoom.amazonia:::dataset_meta("prodes", dataset, "available_time")
+    )
     if (length(anos_fonte) == 0) {
-        stop("O manifest do pacote não traz o available_time de prodes/",
-             dataset)
+        stop("O manifest do pacote não traz o available_time de prodes/", dataset)
     }
-    ultimo_ano <- if (is.null(ano_final_manual))
-        max(anos_fonte)
-    else
-        ano_final_manual
+    ultimo_ano <- if (is.null(ano_final_manual)) max(anos_fonte) else ano_final_manual
     anos_fonte[anos_fonte >= ano_inicial & anos_fonte <= ultimo_ano]
 }
 
@@ -53,15 +103,9 @@ prodes_deforestation <- com_tentativas(function() {
         raw_data = FALSE,
         language = "pt"
     )
-})
+}) |> padronizar_prodes()
 
-stopifnot(
-    nrow(prodes_deforestation) > 0,
-    !anyDuplicated(prodes_deforestation, by = c("cod_ibge", "ano")),
-    !anyNA(prodes_deforestation),
-    all(as.numeric(prodes_deforestation$desmatamento_km2) >= 0),
-    setequal(unique(prodes_deforestation$ano), anos_def)
-)
+conferir_prodes(prodes_deforestation, "desmatamento_km2", anos_def)
 saveRDS(prodes_deforestation, file = "./data/prodes_deforestation.rds")
 
 # 2. Base de desmatamento residual
@@ -73,15 +117,9 @@ prodes_residual_deforestation <- com_tentativas(function() {
         raw_data = FALSE,
         language = "pt"
     )
-})
+}) |> padronizar_prodes()
 
-stopifnot(
-    nrow(prodes_residual_deforestation) > 0,
-    !anyDuplicated(prodes_residual_deforestation, by = c("cod_ibge", "ano")),
-    !anyNA(prodes_residual_deforestation),
-    all(as.numeric(prodes_residual_deforestation$desmatamento_residual_km2) >= 0),
-    setequal(unique(prodes_residual_deforestation$ano), anos_res)
-)
+conferir_prodes(prodes_residual_deforestation, "desmatamento_residual_km2", anos_res)
 saveRDS(prodes_residual_deforestation, file = "./data/prodes_residual_deforestation.rds")
 
 # 3. Base de vegetação nativa
@@ -93,15 +131,9 @@ prodes_native_vegetation <- com_tentativas(function() {
         raw_data = FALSE,
         language = "pt"
     )
-})
+}) |> padronizar_prodes()
 
-stopifnot(
-    nrow(prodes_native_vegetation) > 0,
-    !anyDuplicated(prodes_native_vegetation, by = c("cod_ibge", "ano")),
-    !anyNA(prodes_native_vegetation),
-    all(as.numeric(prodes_native_vegetation$vegetacao_nativa_km2) >= 0),
-    setequal(unique(prodes_native_vegetation$ano), anos_veg)
-)
+conferir_prodes(prodes_native_vegetation, "vegetacao_nativa_km2", anos_veg)
 saveRDS(prodes_native_vegetation, file = "./data/prodes_native_vegetation.rds")
 
 # 4. Base de não-floresta
@@ -113,13 +145,14 @@ prodes_non_forest <- com_tentativas(function() {
         raw_data = FALSE,
         language = "pt"
     )
-})
+}) |> padronizar_prodes()
 
-stopifnot(
-    nrow(prodes_non_forest) > 0,
-    !anyDuplicated(prodes_non_forest, by = c("cod_ibge", "ano")),
-    !anyNA(prodes_non_forest),
-    all(as.numeric(prodes_non_forest$nao_floresta_km2) >= 0),
-    setequal(unique(prodes_non_forest$ano), anos_nf)
-)
+conferir_prodes(prodes_non_forest, "nao_floresta_km2", anos_nf)
 saveRDS(prodes_non_forest, file = "./data/prodes_non_forest.rds")
+
+# Resumo final
+message("Bases do PRODES salvas com sucesso:")
+resumo_prodes(prodes_deforestation, "./data/prodes_deforestation.rds")
+resumo_prodes(prodes_residual_deforestation, "./data/prodes_residual_deforestation.rds")
+resumo_prodes(prodes_native_vegetation, "./data/prodes_native_vegetation.rds")
+resumo_prodes(prodes_non_forest, "./data/prodes_non_forest.rds")
