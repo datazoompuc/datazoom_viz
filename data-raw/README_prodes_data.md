@@ -1,7 +1,7 @@
 # Dados do PRODES (`data/prodes_*.rds`)
 
 O script `data-raw/prodes.R` gera as quatro bases municipais de desmatamento e cobertura florestal do PRODES para a Amazônia Legal: `prodes_deforestation.rds`, `prodes_residual_deforestation.rds`, `prodes_native_vegetation.rds` e `prodes_non_forest.rds`.
-Fonte: INPE / TerraBrasilis (PRODES Amazônia Legal), via `datazoom.amazonia::load_prodes()`. Áreas em **km²**. Restrito aos municípios da Amazônia Legal.
+Fonte: INPE / TerraBrasilis (PRODES Amazônia Legal), via `datazoom.amazonia::load_prodes()`. Áreas em **km²**. Cobre os 799 municípios alcançados pelo raster do PRODES (os 772 da Amazônia Legal e 27 municípios vizinhos fora dela); a coluna `amazonia_legal` permite filtrar.
 
 ## Como atualizar
 
@@ -16,7 +16,9 @@ Os anos disponíveis de cada dataset vêm do `available_time` do manifest do `da
 
 **Não há checagem automática de atualização no script nem workflow no GitHub Actions.** No PRODES, o endereço do arquivo no TerraBrasilis muda a cada versão publicada pelo INPE (um zip de raster com o ano e a data da versão no nome, ex.: `prodes_amazonia_legal_2025_v20261019.zip`). Quem detecta versão nova é o *resolver* do pacote `datazoom.amazonia`, que atualiza o manifest do pacote. Basta rodar `data-raw/prodes.R` quando o manifest mudar.
 
-Antes de cada `saveRDS()`, o script confere com `stopifnot()` que a base não está vazia, que não há chave duplicada (`cod_ibge × ano`), que não há valores `NA` em nenhuma coluna (`!anyNA`), que os valores de área medida são não negativos (`>= 0`) e que todos os anos esperados do manifest estão presentes.
+A execução completa leva **cerca de 25 a 45 minutos**, dependendo da conexão e da CPU: o pacote baixa uma vez o zip do raster no TerraBrasilis (~510 MB na versão de 2025, reaproveitado em cache pelas quatro chamadas da mesma sessão) e em seguida o `terra` agrega os pixels e extrai as áreas municipais ano a ano (37 extrações no total: 19 anos em `deforestation`, 16 em `residual_deforestation`, 1 em `native_vegetation` e 1 em `non_forest`).
+
+Antes de cada `saveRDS()`, o script confere com `stopifnot()` que a base não está vazia, que não há chave duplicada (`cod_ibge × ano`), que não há valores `NA` em nenhuma coluna (`!anyNA`), que todos os 772 municípios da Amazônia Legal estão presentes (`amazonia_legal`), que os valores de área medida são não negativos (`>= 0`) e que todos os anos esperados do manifest estão presentes.
 
 O script requer o `datazoom.amazonia` atualizado (`remotes::install_github("datazoompuc/datazoom.amazonia")`) e os pacotes `terra`, `units`, `sf` e `data.table`.
 
@@ -37,7 +39,8 @@ Quatro arquivos em `data/`, com uma linha por município × ano (chave: `cod_ibg
 | `uf` | Sigla da UF. |
 | `nome_uf` | Nome da UF com acento. |
 | `cod_regiao` | Código IBGE da grande região (em texto). |
-| `regiao` | Nome da grande região (`"Norte"`, `"Nordeste"` ou `"Centro-Oeste"`). |
+| `regiao` | Nome da grande região (`"Norte"`, `"Nordeste"` ou `"Centro Oeste"`). |
+| `amazonia_legal` | `TRUE` se o município pertence à Amazônia Legal (772 municípios, segundo `datazoom.amazonia::municipalities$legal_amazon`) e `FALSE` caso contrário (27 municípios fora). |
 | `area_km2` | Área total do município, em km². |
 | `desmatamento_km2` | Área desmatada no município e ano, em km² (em `prodes_deforestation.rds`). |
 | `desmatamento_residual_km2` | Área de desmatamento residual no município e ano, em km² (em `prodes_residual_deforestation.rds`). |
@@ -56,7 +59,7 @@ Os arquivos abaixo não são mais gerados por `data-raw/prodes.R`, mas permanece
 
 - **2007 é acumulado; 2008 em diante é incremento anual.** Em `prodes_deforestation.rds`, o ano de 2007 representa o desmatamento acumulado até 2007, enquanto de 2008 em diante cada linha traz o incremento anual.
 - **Vegetação nativa e Não-floresta só têm o último ano.** O raster do PRODES traz para essas classes apenas o retrato do último ano da versão (ex.: 2025), e não uma série histórica.
-- **Cobertura.** Apenas municípios do recorte da Amazônia Legal no PRODES (799 municípios por ano).
+- **Cobertura (799 municípios: 772 na Amazônia Legal e 27 fora).** Embora a fonte seja o PRODES Amazônia Legal, a extração espacial de `load_prodes()` devolve 799 municípios por ano: os 772 da Amazônia Legal (segundo `datazoom.amazonia::municipalities$legal_amazon`) e 27 municípios limítrofes fora dela (14 em GO, 5 em MS, 4 na BA e 4 no PI), porque a cobertura do raster transborda a fronteira. As bases mantêm os 799 municípios e trazem a coluna `amazonia_legal` (`TRUE`/`FALSE`) para que os apps filtrem os 772 da Amazônia Legal.
 
 ## Pendências
 

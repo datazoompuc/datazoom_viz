@@ -31,13 +31,32 @@ com_tentativas <- function(f, tentativas = 3) {
     stop("Download do PRODES falhou após ", tentativas, " tentativas.", call. = FALSE)
 }
 
-# Padroniza tipos de coluna: códigos em texto, áreas sem classe 'units' e ano inteiro
+# Tabela de referência da Amazônia Legal (datazoom.amazonia::municipalities)
+municipios_amz <- data.table::data.table(
+    cod_ibge = sprintf("%07d", as.integer(datazoom.amazonia::municipalities$code_muni)),
+    amazonia_legal = datazoom.amazonia::municipalities$legal_amazon == 1
+)
+stopifnot(
+    nrow(municipios_amz) > 0,
+    !anyDuplicated(municipios_amz$cod_ibge),
+    !anyNA(municipios_amz)
+)
+
+# Padroniza tipos de coluna: códigos em texto, flag amazonia_legal, áreas sem 'units' e ano inteiro
 padronizar_prodes <- function(df) {
-    df <- data.table::copy(units::drop_units(df))
+    df <- data.table::as.data.table(units::drop_units(df))
     df$cod_ibge   <- sprintf("%07d", as.integer(df$cod_ibge))
     df$cod_uf     <- sprintf("%02d", as.integer(df$cod_uf))
     df$cod_regiao <- as.character(as.integer(df$cod_regiao))
     df$ano        <- as.integer(df$ano)
+    if ("amazonia_legal" %in% names(df)) df[, amazonia_legal := NULL]
+    df <- merge(df, municipios_amz, by = "cod_ibge", all.x = TRUE, sort = FALSE)
+    data.table::setorder(df, ano, cod_ibge)
+    cols_inicio <- c(
+        "cod_ibge", "municipio", "cod_uf", "uf", "nome_uf",
+        "cod_regiao", "regiao", "amazonia_legal"
+    )
+    data.table::setcolorder(df, c(cols_inicio, setdiff(names(df), cols_inicio)))
     df
 }
 
@@ -51,6 +70,8 @@ conferir_prodes <- function(df, col_area, anos_esperados) {
         all(nchar(df$cod_ibge) == 7),
         is.character(df$cod_uf),
         is.character(df$cod_regiao),
+        is.logical(df$amazonia_legal),
+        length(unique(df$cod_ibge[df$amazonia_legal])) == sum(municipios_amz$amazonia_legal),
         is.integer(df$ano),
         !inherits(df$area_km2, "units"),
         !inherits(df[[col_area]], "units"),
@@ -66,13 +87,16 @@ resumo_prodes <- function(df, arquivo) {
     } else {
         paste0(min(anos_df), "-", max(anos_df))
     }
+    n_mun <- length(unique(df$cod_ibge))
+    n_amz <- length(unique(df$cod_ibge[df$amazonia_legal]))
     message(
         sprintf(
-            "  %-40s %6d linhas | anos: %-9s | municípios: %d | %.1f KB",
+            "  %-40s %6d linhas | anos: %-9s | municípios: %d (%d Amazônia Legal) | %.1f KB",
             arquivo,
             nrow(df),
             faixa,
-            length(unique(df$cod_ibge)),
+            n_mun,
+            n_amz,
             file.size(arquivo) / 1024
         )
     )
