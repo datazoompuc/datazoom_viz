@@ -18,33 +18,43 @@ anos <- if (nzchar(anos_env)) {
   2012:ano_atual
 }
 
-existe <- function(ano, tri, tentativas = 3) {
+# Lista os arquivos da pasta do ano no FTP (os nomes podem ter data no final,
+# ex.: PNADC_042023_20240822.zip), e devolve os trimestres encontrados.
+trimestres_do_ano <- function(ano, tentativas = 3) {
   url <- sprintf(
     paste0(
       "https://ftp.ibge.gov.br/Trabalho_e_Rendimento/",
       "Pesquisa_Nacional_por_Amostra_de_Domicilios_continua/",
-      "Trimestral/Microdados/%d/PNADC_0%d%d.zip"
+      "Trimestral/Microdados/%d/"
     ),
-    ano, tri, ano
+    ano
   )
   for (i in seq_len(tentativas)) {
-    resp <- tryCatch(
-      httr::GET(url, httr::timeout(60), httr::add_headers(Range = "bytes=0-0")),
-      error = function(e) NULL
-    )
+    resp <- tryCatch(httr::GET(url, httr::timeout(60)), error = function(e) NULL)
     if (!is.null(resp)) {
       codigo <- httr::status_code(resp)
-      if (codigo %in% c(200, 206)) return(TRUE)
-      if (codigo == 404) return(FALSE)   # nao existe: nao precisa tentar de novo
+      message(ano, ": HTTP ", codigo)
+      if (codigo == 404) return(integer(0))
+      if (codigo == 200) {
+        html <- httr::content(resp, as = "text", encoding = "UTF-8")
+        achados <- regmatches(
+          html,
+          gregexpr(sprintf("PNADC_0[1-4]%d[^\"'<> ]*\\.zip", ano), html)
+        )[[1]]
+        tris <- unique(as.integer(substr(achados, 8, 8)))
+        return(sort(tris))
+      }
+    } else {
+      message(ano, ": sem resposta do servidor (tentativa ", i, ")")
     }
     Sys.sleep(5)
   }
-  FALSE
+  integer(0)
 }
 
 itens <- character(0)
 for (ano in anos) {
-  tris <- Filter(function(tri) existe(ano, tri), 1:4)
+  tris <- trimestres_do_ano(ano)
   message(ano, ": trimestres encontrados = ", paste(tris, collapse = ","))
   if (length(tris) > 0) {
     itens <- c(itens, sprintf('{"ano":%d,"tris":"%s"}', ano, paste(tris, collapse = ",")))
