@@ -36,7 +36,8 @@ trimestres_do_ano <- function(ano, tentativas = 3) {
       message(ano, ": HTTP ", codigo)
       if (codigo == 404) return(integer(0))
       if (codigo == 200) {
-        html <- httr::content(resp, as = "text", encoding = "UTF-8")
+        html <- rawToChar(httr::content(resp, as = "raw"))   # a pagina do IBGE vem em ISO-8859-1
+        html <- iconv(html, from = "latin1", to = "UTF-8", sub = "")
         message(ano, ": pagina com ", nchar(html), " caracteres; tipo: ",
                 httr::headers(resp)[["content-type"]])
         message(ano, ": inicio da pagina: ", substr(gsub("[[:space:]]+", " ", html), 1, 600))
