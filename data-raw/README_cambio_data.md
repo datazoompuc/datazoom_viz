@@ -36,14 +36,34 @@ e o conteúdo cresce, então ninguém além deste script percebe que há pregão
 novo. Antes de baixar tudo ele busca só o ano corrente e compara com o último
 dia já salvo; se não houver novidade, sai sem gravar.
 
+Nos primeiros dias de janeiro o ano corrente ainda não tem pregão nenhum, e aí
+**a checagem recua para o ano anterior**: a novidade, se houver, está no fim de
+dezembro do ano que acabou de fechar. Perguntar só pelo ano corrente deixaria
+esses últimos dias passarem.
+
 Para refazer mesmo sem novidade, depois de mudar o tratamento, ponha
 `forcar_atualizacao <- TRUE` no topo.
 
-**O script para e não grava** se: faltar algum ano entre 1997 e o atual; a
-média sair `NA`; alguma média cair fora da faixa de 0,5 a 12 reais por dólar
-(a faixa existe para pegar unidade trocada ou série errada, não para julgar
-política cambial); um ano completo tiver menos de 200 pregões, que é sintoma de
-download truncado; ou a base nova perder algum ano que a salva já tinha.
+**O script para e não grava** se: faltar algum ano entre 1997 e o anterior ao
+atual; a média sair `NA`; alguma média cair fora da faixa de 0,5 a 12 reais por
+dólar (a faixa existe para pegar unidade trocada ou série errada, não para
+julgar política cambial); um ano passado não for de janeiro a dezembro, ou tiver
+menos de 200 pregões, que são as duas caras de um download truncado; a fonte não
+tiver nenhum pregão do ano corrente depois de 20 de janeiro; ou a base nova
+perder algum ano que a salva já tinha.
+
+**Tem teste, e ele não usa a rede.**
+
+```r
+setwd("<raiz do repositorio>")
+source("data-raw/testa_cambio.R")   # ou Rscript data-raw/testa_cambio.R
+```
+
+São sete cenários, carregando o `cambio.R` num ambiente onde a fonte é uma
+série sintética. É o que permite provocar de propósito o que a rede não deixa:
+começo de janeiro, bloco truncado no meio da série e erro de servidor. A
+costura é o `busca_http`, definido com `if (!exists(...))` justamente para o
+teste poder substituí-lo. Ao mexer no script, rode o teste.
 
 ## Arquivo gerado
 
@@ -61,6 +81,14 @@ Uma linha por ano.
 quando o último pregão do ano é anterior a 20 de dezembro. O ano corrente pode
 já ter cotação em dezembro e ainda assim estar incompleto, e um limiar do tipo
 "menos de N pregões" erra justamente aí.
+
+E é `TRUE` **só para o ano corrente**. Ano passado inacabado não existe: é
+download truncado, e aí o script para. Essa amarra não é detalhe — sem ela um
+ano cortado no meio ganhava a data de um ano inacabado, ligava `ano_parcial`, e
+a conferência de pregões ralos pula os parciais. A média de meio ano era
+gravada em silêncio. Com 2025 cortado em 30 de junho, por exemplo, a média sai
+5,7591 em vez de 5,5855, 3,1% para cima, e esse erro entra direto no "% do
+PIB", que divide o PIB em reais por este câmbio.
 
 ## Sobre os dados
 
