@@ -386,6 +386,18 @@ def casos_comex():
         "spark_difere_de": "Sparkline/por habitante",
     })
 
+    # O Mapa também não define a medida: ele colore o município pela categoria
+    # do produto principal, não por um valor. Deixar "por habitante"
+    # selecionável ali acendia o botão sem nada mudar no mapa, e PULAVA O ANO,
+    # porque o ajuste ao denominador roda na troca de medida. A explicação é a
+    # do Mapa, não a da Composição.
+    casos.append({
+        "nome": "Relativas/Mapa cai para valor",
+        "query": "lang=pt&year=2015&view=map&medida=percapita",
+        "normaliza_extra": {"medida"},
+        "aviso_comeca": "Por habitante não vale no Mapa",
+    })
+
     # Número pequeno não pode virar zero.
     #
     # O Acre tem 4 municípios exportando em 2015, então todos aparecem na

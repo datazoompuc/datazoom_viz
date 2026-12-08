@@ -156,6 +156,7 @@
       medida_pib_ressalva: "Exportação é valor bruto e PIB é valor adicionado, então passar de 100% acontece. E o MDIC atribui a exportação à sede do exportador, não ao município onde se produziu.",
       unit_percapita: "US$ por habitante",
       medida_percapita_indisponivel: "Por habitante não vale na Composição: ela empilha estados, e somar valores já divididos por populações diferentes soma razões, não pessoas.",
+      medida_percapita_indisponivel_mapa: "Por habitante não vale no Mapa: ele colore o município pela categoria do produto principal, não por um valor.",
       medida_percapita_sem_ano: "Sem denominador para {ano}. O app não inventa: a população do IBGE não tem 2023, e o PIB municipal para em 2023.",
       medida_ano_ajustado: "O ano foi para {novo}, porque não há denominador em {antigo}.",
       medida_hint_produto: "Somar quilos de produtos diferentes compara peso, não importância econômica",
@@ -340,6 +341,7 @@
       medida_pib_ressalva: "Exports are gross value and GDP is value added, so above 100% does happen. And MDIC attributes exports to the exporter's head office, not the municipality where the goods were produced.",
       unit_percapita: "US$ per inhabitant",
       medida_percapita_indisponivel: "Per capita does not apply in Composition: it stacks states, and adding up values already divided by different populations adds ratios, not people.",
+      medida_percapita_indisponivel_mapa: "Per capita does not apply on the Map: it colors each municipality by its main product's category, not by a value.",
       medida_percapita_sem_ano: "No denominator for {ano}. The app does not invent one: IBGE has no 2023 population, and municipal GDP stops at 2023.",
       medida_ano_ajustado: "Year moved to {novo}: there is no denominator for {antigo}.",
       medida_hint_produto: "Adding up kilos across different products compares weight, not economic importance",
@@ -1142,8 +1144,15 @@
   // no MEIO da populacao, e quem arrastar o ano ate la de proposito tem que
   // poder ficar — ali a tela explica que nao ha denominador, em vez de
   // empurrar a pessoa de volta.
-  // true quando o ano veio escrito na URL, e nao do padrao do app.
-  let anoVeioDaUrl = false;
+  // true quando o ano e escolha de uma pessoa, e nao o padrao do app: veio
+  // escrito na URL, ou foi mexido no seletor depois.
+  //
+  // Antes isto so olhava a URL, apesar de o comentario abaixo dizer que
+  // arrastar o seletor equivale. Nao equivalia: o ajuste do ano roda tambem
+  // quando o arquivo de denominadores chega, e com a pessoa arrastando o ano
+  // enquanto a busca estava no ar, o ajuste chegava depois e desfazia a
+  // escolha dela sem aviso.
+  let anoEscolhidoPelaPessoa = false;
 
   // Na PRIMEIRA vez que alguem escolhe uma medida relativa o arquivo de
   // denominadores ainda nao chegou, entao o ajuste do ano acontece depois, no
@@ -1160,14 +1169,17 @@
     // ultimo completo e pode cair depois do fim do denominador (o PIB do IBGE
     // para em 2023 e o app abre em 2025). Quem pediu 2023 de proposito vê a
     // tela explicando que ali nao ha denominador.
-    if (anoVeioDaUrl && !trocaDeMedida) return;
+    if (anoEscolhidoPelaPessoa && !trocaDeMedida) return;
     const anos = [...d.anos].sort((a, b) => a - b);
     const anteriores = anos.filter((a) => a < state.year);
     const destino = anteriores.length ? anteriores[anteriores.length - 1] : anos[0];
     const antigo = state.year;
     // applyYear limpa o aviso quando o ano muda, entao o texto e montado
     // DEPOIS dele. Ao contrario, o aviso nasceria e morreria na mesma linha.
-    applyYear(destino);
+    //
+    // `false` porque este pulo e do app, nao da pessoa: marcar como escolha
+    // dela bloquearia o proximo ajuste legitimo.
+    applyYear(destino, false);
     avisoAnoAjustado = I18N[state.lang].medida_ano_ajustado
       .replace("{novo}", destino).replace("{antigo}", antigo);
   }
@@ -2293,8 +2305,8 @@
     const qMapMode = params.get("mapmode");
 
     state.lang = qLang === "en" ? "en" : "pt";
-    anoVeioDaUrl = Number.isFinite(qYear) && qYear >= dictionary.year_inicio && qYear <= dictionary.year_final;
-    state.year = anoVeioDaUrl ? qYear : ultimoAnoCompleto();
+    anoEscolhidoPelaPessoa = Number.isFinite(qYear) && qYear >= dictionary.year_inicio && qYear <= dictionary.year_final;
+    state.year = anoEscolhidoPelaPessoa ? qYear : ultimoAnoCompleto();
     state.view = ["ranking", "composition", "change", "trends", "explore", "map"].includes(qView) ? qView : "ranking";
     // null (not ufList[0]) if absent/invalid — "Todos os estados" is a
     // valid, common default for every view except Variação, which forces
@@ -2890,11 +2902,31 @@
   // populacao do escopo) e o grafico seria so uma mudanca de escala, legitima,
   // mas a tela nao foi separada em duas aqui.
   //
+  // O MAPA nao usa a medida de jeito nenhum: ele colore o municipio pela
+  // categoria do produto principal, e o tooltip mostra valor e quilo lado a
+  // lado, sempre. Deixar "por habitante" selecionavel ali fazia tres coisas
+  // erradas de uma vez: o botao acendia sem nada mudar no mapa; escolher a
+  // medida PULAVA O ANO, porque o ajuste ao denominador roda na troca, e no
+  // mapa o ano e tudo; e a bandeira de "troca de medida esperando o
+  // denominador" ficava ligada para sempre, porque o mapa nunca busca o
+  // arquivo de denominadores. Essa bandeira presa reaparecia depois, na
+  // primeira tela que buscasse o arquivo, pulando o ano que a pessoa tinha
+  // escolhido no meio do caminho.
+  //
   // As outras telas ordenam ou mostram nivel por entidade, onde cada numero
   // tem o proprio denominador e nada e somado entre municipios sem passar por
   // totalDoEscopo.
   function medidaRelativaVale(view) {
-    return view !== "composition";
+    return view !== "composition" && view !== "map";
+  }
+
+  // Por que a medida relativa não vale ali. A razão é diferente em cada tela,
+  // e um texto genérico ("não vale aqui") não ensina nada.
+  function textoIndisponivel() {
+    const t = I18N[state.lang];
+    return state.view === "map"
+      ? t.medida_percapita_indisponivel_mapa
+      : t.medida_percapita_indisponivel;
   }
 
   function aplicarMedida() {
@@ -2910,7 +2942,7 @@
       const btn = document.getElementById(id);
       if (!btn) continue;
       btn.disabled = !vale;
-      btn.title = vale ? "" : I18N[state.lang].medida_percapita_indisponivel;
+      btn.title = vale ? "" : textoIndisponivel();
     }
     // O aviso só aparece onde ele vale: somar quilos entre produtos
     // diferentes compara peso, não relevância econômica. Nas telas
@@ -2927,7 +2959,7 @@
       const t = I18N[state.lang];
       let texto = null;
       if (avisoAnoAjustado) texto = avisoAnoAjustado;
-      else if (avisoMedidaCaiu === state.view) texto = t.medida_percapita_indisponivel;
+      else if (avisoMedidaCaiu === state.view) texto = textoIndisponivel();
       else if (state.medida === "pib") texto = t.medida_pib_ressalva;
       else if (state.medida === "kg" && orientacaoCategorica) texto = t.medida_hint_produto;
       hint.classList.toggle("hidden", !texto);
@@ -3108,12 +3140,21 @@
     });
   }
 
-  function applyYear(newYear) {
+  // `daPessoa` distingue quem mexeu: o seletor, a faixa de anos e o play são
+  // dela; o pulo para o último ano com denominador é do app. Só a escolha
+  // dela trava o ajuste automático, senão o próprio pulo se trancaria.
+  function applyYear(newYear, daPessoa = true) {
     // Mexeu no ano: a escolha passa a ser dela, e o aviso do pulo sai.
     // aplicarMedida() de novo porque applyYear nao chama render(): sem isto o
     // texto some do estado e fica na tela.
     const limpou = newYear !== state.year && avisoAnoAjustado;
     if (newYear !== state.year) avisoAnoAjustado = null;
+    if (daPessoa && newYear !== state.year) {
+      anoEscolhidoPelaPessoa = true;
+      // E um ajuste que ainda esteja esperando o denominador perde a vez:
+      // chegar depois e mover o ano seria desfazer o que ela acabou de fazer.
+      trocaDeMedidaPendente = false;
+    }
     state.year = newYear;
     if (limpou) aplicarMedida();
     document.getElementById("year-slider").value = newYear;
