@@ -1,0 +1,275 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Como ler o app de exportações da Amazônia Legal</title>
+<meta name="description" content="Roteiro das seis telas do app de exportações da Amazônia Legal: o caminho de cliques e o que cada tela mostra.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+Pro:wght@400;600;700&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
+<style>
+  /* Os mesmos tokens do app (style.css), para o guia não parecer outro site. */
+  :root {
+    --font-ui: "Source Sans Pro", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+    --font-display: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+    --ink: #221d17;
+    --muted: #6b6156;
+    --border: #e4ded3;
+    --surface: #fff;
+    --fundo: #faf8f4;
+    --sidebar-a: #4a9aa0;
+    --sidebar-b: #2c5f64;
+    --bar: #d9622b;
+    --bar-soft: #f7e3d6;
+  }
+
+  * { box-sizing: border-box; }
+
+  html, body {
+    margin: 0;
+    font-family: var(--font-ui);
+    font-size: 1rem;
+    line-height: 1.6;
+    color: var(--ink);
+    background: var(--fundo);
+  }
+
+  .capa {
+    background: linear-gradient(135deg, var(--sidebar-b), var(--sidebar-a));
+    color: #fff;
+    padding: 40px 16px 32px;
+  }
+  .faixa { max-width: 760px; margin: 0 auto; }
+  .sobretitulo {
+    font-family: var(--font-display);
+    font-size: 0.75rem;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    opacity: 0.85;
+    margin: 0 0 8px;
+  }
+  .capa h1 {
+    font-size: clamp(1.6rem, 4.5vw, 2.3rem);
+    line-height: 1.2;
+    margin: 0 0 10px;
+    text-wrap: balance;
+  }
+  .capa p { margin: 0; opacity: 0.92; }
+  .capa a { color: #fff; }
+
+  main { max-width: 760px; margin: 0 auto; padding: 8px 16px 64px; }
+
+  .aviso {
+    background: var(--bar-soft);
+    border-left: 3px solid var(--bar);
+    padding: 12px 16px;
+    margin: 24px 0;
+    font-size: 0.95rem;
+  }
+  .aviso strong { color: #8d3c12; }
+
+  h2 {
+    font-size: 1.25rem;
+    margin: 40px 0 4px;
+    padding-bottom: 6px;
+    border-bottom: 2px solid var(--sidebar-a);
+    text-wrap: balance;
+  }
+  h3 { font-size: 1.02rem; margin: 26px 0 8px; }
+
+  .passo, .insight { margin: 0 0 10px; padding-left: 14px; border-left: 2px solid var(--border); }
+  .passo {
+    font-family: var(--font-display);
+    font-size: 0.82rem;
+    color: var(--muted);
+    line-height: 1.5;
+  }
+  .passo b { color: var(--sidebar-b); font-weight: 500; }
+  .insight { border-left-color: var(--sidebar-a); }
+  .insight b { color: var(--sidebar-b); }
+
+  figure.tela {
+    margin: 0 0 4px;
+    font-family: var(--font-display);
+    font-size: 0.72rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  footer {
+    max-width: 760px;
+    margin: 0 auto;
+    padding: 24px 16px 48px;
+    border-top: 1px solid var(--border);
+    font-size: 0.85rem;
+    color: var(--muted);
+  }
+  footer a { color: var(--sidebar-b); }
+
+  a:focus-visible, button:focus-visible {
+    outline: 2px solid var(--bar);
+    outline-offset: 2px;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --ink: #f1ece4;
+      --muted: #b3a999;
+      --border: #3a342c;
+      --surface: #262119;
+      --fundo: #1b1711;
+      --bar-soft: #40241a;
+    }
+    :root:not([data-theme="light"]) .aviso strong { color: #f0a077; }
+  }
+</style>
+</head>
+<body>
+
+<div class="capa">
+  <div class="faixa">
+    <p class="sobretitulo">Amazônia Legal</p>
+    <h1>Como ler o app de exportações</h1>
+    <p>Um roteiro das seis telas: o caminho até cada vista e o que ela mostra.
+       <a href="index.html">Abrir o app</a>.</p>
+  </div>
+</div>
+
+<main>
+
+  <div class="aviso">
+    <strong>Os números desta página são de uma leitura feita em dezembro de 2026</strong>, com
+    dados do Comex Stat até 2026 e 2025 como último ano completo. O app é atualizado todo mês, e
+    o MDIC revisa anos anteriores: ao reproduzir um passo, espere diferenças nas casas decimais.
+    O que não muda é o caminho e a leitura.
+  </div>
+
+  <h2>1. Ranking — quem exporta mais num ano</h2>
+  <figure class="tela">Ano: 2025 · Estado: todos</figure>
+
+  <h3>1.1. Ranking de municípios</h3>
+  <p class="passo"><b>Passo:</b> Ranking → Valor e Quantidade → Municípios → Todos os produtos</p>
+  <p class="insight">Total de US$ 64,3 bi e 277,4 mi t. Em valor, lideram Canaã dos Carajás - PA
+    (US$ 6,6 bi) e Parauapebas - PA (US$ 5,3 bi), seguidos por Barcarena, Marabá e Sorriso. Em
+    peso, apenas Canaã e Parauapebas somam 58,3% do total, enquanto Marabá sai do Top 15 por
+    exportar cobre de alto valor e baixo peso.</p>
+
+  <p class="passo"><b>Passo:</b> Ranking → Valor e Quantidade → Municípios → Por Seção (SEC), Capítulo (SH2) e Produto (SH4)</p>
+  <p class="insight">Forte especialização local: Sorriso - MT e Balsas - MA lideram em soja;
+    Diamantino - MT e Rolim de Moura - RO em carne bovina congelada; Canaã e Parauapebas em
+    minérios; e Godofredo Viana - MA em ouro (US$ 241,4 mi).</p>
+
+  <h3>1.2. Ranking de produtos</h3>
+  <p class="passo"><b>Passo:</b> Ranking → Valor e Quantidade → Produtos → Seção (SEC), Capítulo (SH2) e Produto (SH4)</p>
+  <p class="insight">Em dólares, o agro lidera: Reino vegetal com 38,4% contra 25,3% de Minerais,
+    puxado pela Soja (US$ 18,4 bi) à frente do Minério de ferro. Em peso, a ordem se inverte: o
+    Minério de ferro concentra 61,4% de toda a tonelagem.</p>
+
+  <h3>1.3. Ranking de países</h3>
+  <p class="passo"><b>Passo:</b> Ranking → Valor e Quantidade → Países</p>
+  <p class="insight">Alta concentração na China, que absorve 41,8% do valor (US$ 26,9 bi) e 56,8%
+    do peso físico, muito à frente de Espanha, Canadá e Estados Unidos.</p>
+
+  <h2>2. Composição — como a pauta se divide</h2>
+  <figure class="tela">Série 1997–2026 · Estado: todos</figure>
+
+  <h3>2.1. Composição por estado</h3>
+  <p class="passo"><b>Passo:</b> Composição → Valor e Quantidade → Estado → Seção (SEC) e Capítulo (SH2)</p>
+  <p class="insight">Especialização clara em 2025: o Pará detém 97,3% do valor dos minerais (e
+    98,7% do peso); o Mato Grosso concentra 68,7% do reino vegetal; e no reino animal lideram
+    MT (46,9%), PA e RO. Em grãos (SH2), MA, PA, TO e RO ganham fatia visível pós-2012.</p>
+
+  <h3>2.2. Composição por produtos</h3>
+  <p class="passo"><b>Passo:</b> Composição → Valor e Quantidade → Produtos → Seção (SEC) e Capítulo (SH2)</p>
+  <p class="insight">De 1997 (US$ 3,4 bi) a 2025 (US$ 64,3 bi), a Madeira caiu de 13,6% para menos
+    de 1%, enquanto o agronegócio (56,5% do valor, somando reino vegetal, reino animal e indústrias alimentares) superou os minerais (25,3%). Em peso, porém, os
+    minerais seguem majoritários (64,4% em 2025).</p>
+
+  <h2>3. Explorar — a trajetória de cada série</h2>
+  <figure class="tela">Séries 1997–2026 · Estado: todos</figure>
+
+  <h3>3.1. Explorar por municípios</h3>
+  <p class="passo"><b>Passo:</b> Explorar → Valor e Quantidade → Municípios → Todos os produtos
+    (+ Escala logarítmica e Indexado = 100)</p>
+  <p class="insight">Nos 5 municípios padrão (Parauapebas, Canaã dos Carajás, Barcarena, São Luís
+    e Rondonópolis), Canaã sai de zero em 1997, dispara após 2017 (mina S11D) e ultrapassa
+    Parauapebas em 2025 (US$ 6,6 bi e 84,9 mi t). No modo Indexado (1997=100), Barcarena cresceu
+    40,4x e Rondonópolis 14,4x, enquanto Marabá cresceu 76x e Manaus recuou do pico de 2005
+    (US$ 2,2 bi) para US$ 794,6 mi.</p>
+
+  <h3>3.2. Explorar por produtos e países</h3>
+  <p class="passo"><b>Passo:</b> Explorar → Valor e Quantidade → Produtos (SEC/SH2) e Países</p>
+  <p class="insight">Em valor, a curva do Reino vegetal cruza acima da de Minerais nos anos
+    recentes (US$ 24,7 bi vs. US$ 16,3 bi), sem cruzamento em peso. Entre destinos, a China
+    descola verticalmente a partir de 2008–2010, deixando os demais países em patamar quase
+    horizontal.</p>
+
+  <h2>4. Variação — o que mudou entre dois anos</h2>
+  <figure class="tela">Ano A: 1997 · Ano B: 2025 · Estado: todos</figure>
+
+  <h3>4.1. Variação de municípios</h3>
+  <p class="passo"><b>Passo:</b> Variação → Valor e Quantidade → 1997 vs. 2025 → Municípios → Todos os produtos</p>
+  <p class="insight">Maiores altas nominais em Canaã dos Carajás (+US$ 6,6 bi | +84,9 mi t),
+    Parauapebas (+US$ 4,4 bi), Barcarena (+US$ 3,2 bi), Marabá (+US$ 3,1 bi) e Sorriso
+    (+US$ 2,7 bi). Maiores quedas em valor ocorreram em antigos polos madeireiros como
+    Almeirim - PA (−US$ 43,3 mi) e Breves - PA (−US$ 36,4 mi).</p>
+
+  <h3>4.2. Variação de produtos e países</h3>
+  <p class="passo"><b>Passo:</b> Variação → Valor e Quantidade → 1997 vs. 2025 → Produtos (SEC/SH2) e Países</p>
+  <p class="insight">Maiores altas em valor: Reino vegetal (+US$ 24,2 bi) e Minerais
+    (+US$ 15,3 bi); em peso, Minerais (+131,9 mi t) superam Reino vegetal (+71,5 mi t). Entre
+    países, a China lidera a expansão com folga (+US$ 26,8 bi e +156,0 mi t).</p>
+
+  <h2>5. Tendências — o acumulado de trinta anos</h2>
+  <figure class="tela">Acumulado 1997–2026 · Estado: todos</figure>
+
+  <h3>5.1. Tendências de municípios</h3>
+  <p class="passo"><b>Passo:</b> Tendências → Valor e Quantidade → Municípios → Todos os produtos</p>
+  <p class="insight">No acumulado de 30 anos, Parauapebas - PA ainda lidera com folga
+    (US$ 143,7 bi e 2.459,7 mi t), mais que o dobro de Canaã dos Carajás - PA (US$ 64,7 bi e
+    679,9 mi t), seguidos por Barcarena - PA e São Luís - MA.</p>
+
+  <h3>5.2. Tendências de produtos e países</h3>
+  <p class="passo"><b>Passo:</b> Tendências → Valor e Quantidade → Produtos (SEC/SH2) e Países</p>
+  <p class="insight">Em 30 anos, há empate técnico em valor entre Reino vegetal (US$ 269,6 bi) e
+    Minerais (US$ 259,1 bi), mas em peso os Minerais (3.544,6 mi t) são 4,5x maiores. Entre
+    países, a China domina o acumulado com US$ 276,1 bi e 2.123,2 mi t.</p>
+
+  <h2>6. Mapa — onde os produtos saem</h2>
+  <figure class="tela">Ano: 2025 vs. 1997 · Estado: todos</figure>
+
+  <p class="passo"><b>Passo:</b> Mapa → 1997 vs. 2025 → Variáveis: Todos os Produtos</p>
+  <p class="insight">Os municípios exportadores subiram de 130 (1997) para 276 (2025). Em 1997, a
+    Madeira era a categoria nº 1 em 61 municípios (46,9%); em 2025, Sementes oleaginosas/Soja
+    (73 municípios) e Carnes e miudezas (42) dominam o mapa, enquanto a Madeira recuou para 38.</p>
+
+  <p class="passo"><b>Passo:</b> Mapa → 2025 → Variáveis: Compatíveis c/ Floresta e Compatível c/ Floresta?</p>
+  <p class="insight">Apenas 80 dos 772 municípios (10,4%) exportaram algum produto compatível com
+    a floresta em 2025, com destaque para Sementes oleaginosas (25 municípios), Peixes e
+    crustáceos (20) e Preparações de frutas/hortícolas (18). Castanhal - PA é o caso mais
+    concentrado: responde por 98% de toda a pimenta-do-reino exportada pela Amazônia Legal
+    (US$ 111,2 mi). Dos 276 exportadores, 253 (91,7%) têm como carro-chefe um produto
+    <b>não</b> compatível com a floresta e apenas 23 (8,3%) têm um item florestal na liderança,
+    como Inhangapi - PA e Tomé-Açu - PA.</p>
+
+  <h2>Antes de citar um número</h2>
+  <p class="insight">A exportação é atribuída ao <b>domicílio fiscal da empresa exportadora</b>,
+    não ao município onde o produto foi produzido. É regra do MDIC, e explica por que cidades
+    pequenas com trading aparecem alto em alguns rankings. O último ano da série costuma estar
+    <b>incompleto</b> e vem marcado como parcial: a queda no último ponto de um gráfico quase
+    sempre é calendário, não comércio.</p>
+
+</main>
+
+<footer>
+  <p>Fonte dos dados:
+    <a href="https://www.gov.br/produtividade-e-comercio-exterior/pt-br/assuntos/comercio-exterior/estatisticas/base-de-dados-bruta/"
+       target="_blank" rel="noreferrer noopener">Comex Stat</a>, MDIC.
+    Leitura feita em dezembro de 2026.</p>
+  <p><a href="index.html">Voltar ao app</a></p>
+</footer>
+
+</body>
+</html>
