@@ -43,7 +43,7 @@ Lê **um arquivo só**: `data/comex_exp_munic_base.rds`, a base longa gerada
 por `data-raw/comex.R` e descrita em `../README_data.md`. Desde o merge de
 nov/2026 ela traz o nome do município, então não há mais auxiliar nenhum.
 
-Escreve 13 arquivos em `web/comex_exp_municipio/data/`:
+Escreve 14 arquivos em `web/comex_exp_municipio/data/`:
 
 | Arquivo | O que é |
 |---|---|
@@ -52,9 +52,10 @@ Escreve 13 arquivos em `web/comex_exp_municipio/data/`:
 | `municipality_composition_{sec,sh2,pais}.json` | o cruzamento município × categoria, em formato esparso |
 | `products_sec.json`, `products_sh2.json`, `paises.json` | os rótulos pt/en |
 | `product_ranking.json` | ranking no nível SH4 |
+| `municipality_sh2_pais.json` | município × SH2 × país, para o filtro de país do Ranking |
 | `dictionary.json` | intervalo de anos e quais são parciais |
 
-São treze recortes diferentes da mesma base, por isso saem todos de um script
+São catorze recortes diferentes da mesma base, por isso saem todos de um script
 só. O porquê está em `ARQUITETURA.md`.
 
 Cada arquivo de dados carrega **as duas medidas**, valor e quantidade, na
