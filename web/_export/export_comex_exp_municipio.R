@@ -192,6 +192,107 @@ write_json(list(pt = dic_pais %>% transmute(var, label = var),
 cat(sprintf(" - %d paises, %d celulas nao-zero (pais)\n",
             length(paises_idx), nrow(por_pais_municipio)))
 
+# ---- Cruzamento municipio x SH2 x pais (issue #270) ----
+
+# As telas de Ranking filtravam por UMA dimensao de cada vez: ou categoria de
+# produto, ou pais de destino. Os dois apps Shiny que nao eram redundantes com
+# este (o sankey por pais e o ranking de proporcao) cruzavam as duas, e sem isso
+# nao dava para aposenta-los de verdade.
+#
+# Por que SH2 e nao SH4 nem SEC:
+#
+#     municipio x SEC  x pais x ano    133 mil celulas   1,3 MB comprimido
+#     municipio x SH2  x pais x ano    173 mil           1,6 MB   <- este
+#     municipio x SH4  x pais x ano    302 mil           2,9 MB
+#
+# SH4 ficou fora pelo peso. SEC nao precisa de arquivo proprio: cada SH2 cai em
+# exatamente uma SEC (conferido abaixo), entao o app soma SH2 para chegar em SEC
+# e o mapeamento viaja junto, em sec_de_produto. Um arquivo, uma fonte da
+# verdade, 1,3 MB a menos.
+#
+# Carregado sob demanda pelo app, como o product_ranking.json: so quem filtra
+# por pais paga por ele.
+
+# O filtro vem DEPOIS da agregacao, e aceita kg > 0 com valor 0, como em
+# export_aggregation(). Filtrar valor > 0 nas linhas cruas descartaria peso que
+# os arquivos de uma dimensao so mantem, e o app nao fecharia no modo quilo:
+# sao 15 celulas e 19 toneladas em 4,8 bilhoes, mas um numero que nao fecha
+# custa mais tempo de quem confere do que esta linha.
+#
+# Uma diferenca que fica: aqui o kg soma com na.rm = TRUE e la sem. Hoje da no
+# mesmo, porque a base nao tem kg ausente, e a conferencia de kg mais abaixo
+# avisaria se passasse a ter (um NA se propagaria e o all.equal estouraria).
+# Se um dia tiver, e la que esta errado: um grupo inteiro viraria NA.
+cruz <- base %>%
+  filter(!is.na(sh2_pt), !is.na(pais_pt)) %>%
+  group_by(ano, municipio, sh2_pt, pais_pt) %>%
+  summarise(valor = sum(valor), kg = sum(kg, na.rm = TRUE), .groups = "drop") %>%
+  filter(valor > 0 | kg > 0)
+
+# O app soma SH2 para formar SEC. Isso so vale se a relacao for muitos-para-um;
+# se um SH2 aparecesse em duas secoes a soma contaria duas vezes, calada.
+mapa_sec <- base %>%
+  filter(!is.na(sh2_pt), !is.na(sec_pt)) %>%
+  distinct(sh2_pt, sec_pt)
+if (anyDuplicated(mapa_sec$sh2_pt) > 0) {
+  repetidos <- mapa_sec$sh2_pt[duplicated(mapa_sec$sh2_pt)]
+  stop("SH2 em mais de uma secao, a soma para SEC no app contaria em dobro: ",
+       paste(head(unique(repetidos), 5), collapse = ", "))
+}
+
+cruz_municipios_idx <- sort(unique(cruz$municipio))
+cruz_produtos_idx <- sort(unique(cruz$sh2_pt))
+cruz_paises_idx <- sort(unique(cruz$pais_pt))
+cruz_secoes_idx <- sort(unique(mapa_sec$sec_pt))
+
+# Para cada SH2 do indice, em que SEC ele cai. Mesma ordem de cruz_produtos_idx.
+sec_de_produto <- mapa_sec$sec_pt[match(cruz_produtos_idx, mapa_sec$sh2_pt)]
+if (anyNA(sec_de_produto)) {
+  stop("SH2 sem secao: ", paste(head(cruz_produtos_idx[is.na(sec_de_produto)], 5), collapse = ", "))
+}
+
+cruzamento <- list(
+  municipios = cruz_municipios_idx,
+  produtos = cruz_produtos_idx,
+  paises = cruz_paises_idx,
+  secoes = cruz_secoes_idx,
+  sec_de_produto = match(sec_de_produto, cruz_secoes_idx) - 1L,
+  cells = cruz %>%
+    transmute(
+      municipio_idx = match(municipio, cruz_municipios_idx) - 1L,
+      produto_idx = match(sh2_pt, cruz_produtos_idx) - 1L,
+      pais_idx = match(pais_pt, cruz_paises_idx) - 1L,
+      ano = as.integer(ano),
+      valor = round(valor),
+      kg = round(kg)
+    ) %>%
+    as.matrix() %>%
+    unname()
+)
+
+# O total do cruzamento tem que bater com o total da base nos mesmos filtros.
+# Se uma juncao duplicasse linha, aqui estoura em vez de ir para o ar errado.
+filtrada <- base %>% filter(!is.na(sh2_pt), !is.na(pais_pt))
+total_base <- sum(filtrada$valor)
+total_cruz <- sum(cruz$valor)
+if (!isTRUE(all.equal(total_base, total_cruz))) {
+  stop(sprintf("Cruzamento nao fecha com a base em valor: %.0f vs %.0f", total_base, total_cruz))
+}
+# O peso tambem, e nao por simetria: e justamente o filtro `valor > 0 | kg > 0`
+# acima que o mantem fechado. Sem esta conferencia, trocar aquele filtro de volta
+# passaria batido, porque o total em dolar continuaria certo.
+total_base_kg <- sum(filtrada$kg, na.rm = TRUE)
+total_cruz_kg <- sum(cruz$kg)
+if (!isTRUE(all.equal(total_base_kg, total_cruz_kg))) {
+  stop(sprintf("Cruzamento nao fecha com a base em kg: %.0f vs %.0f", total_base_kg, total_cruz_kg))
+}
+
+write_json(cruzamento, file.path(out_dir, "municipality_sh2_pais.json"), auto_unbox = TRUE)
+
+cat(sprintf(" - cruzamento: %d municipios x %d SH2 x %d paises, %d celulas nao-zero (%.1f MB)\n",
+            length(cruz_municipios_idx), length(cruz_produtos_idx), length(cruz_paises_idx),
+            nrow(cruz), file.size(file.path(out_dir, "municipality_sh2_pais.json")) / 1024^2))
+
 # ---- Municipality and region totals (all products, all destinations) ----
 
 munic_totals <- base %>%
@@ -403,6 +504,7 @@ cat("Exported:\n",
     " -", file.path(out_dir, "composition_pais.json"), "\n",
     " -", file.path(out_dir, "municipality_composition_pais.json"), "\n",
     " -", file.path(out_dir, "paises.json"), "\n",
+    " -", file.path(out_dir, "municipality_sh2_pais.json"), "\n",
     " -", file.path(out_dir, "dictionary.json"), "\n",
     " -", file.path(map_out_dir, "municipalities.geojson"), "\n",
     " -", file.path(map_out_dir, "states_boundary.geojson"), "\n",

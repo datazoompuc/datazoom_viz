@@ -165,6 +165,44 @@ grade cheia seria inviável; esparsa, são 1,8 MB carregados sob demanda.
 
 **Regra:** densidade abaixo de uns 30%, use esparso.
 
+#### Três dimensões, e por que o nível importa mais que o formato
+
+`municipality_sh2_pais.json` cruza **três** dimensões (município × SH2 × país ×
+ano) para o filtro de país do Ranking. A célula tem seis posições em vez de
+cinco:
+
+```json
+{
+  "municipios": [...], "produtos": [...], "paises": [...], "secoes": [...],
+  "sec_de_produto": [12, 3, ...],
+  "cells": [[29, 0, 41, 1997, 150164, 2300000], ...]
+}
+```
+
+Duas decisões valem mais que o formato:
+
+**O nível da dimensão fina decide o tamanho**, não a esparsidade. As três
+versões possíveis do mesmo cruzamento:
+
+| grade | células | comprimido |
+|---|---|---|
+| município × SEC × país × ano | 133 mil | 1,3 MB |
+| município × SH2 × país × ano | 173 mil | 1,6 MB |
+| município × SH4 × país × ano | 302 mil | 2,9 MB |
+
+SH4 ficou de fora por isso, e o app desabilita a opção SH4 enquanto houver país
+escolhido, em vez de trocar de nível calado.
+
+**Um arquivo serve dois níveis.** SEC não ganhou arquivo próprio: cada SH2 cai
+em exatamente uma seção, então o mapeamento viaja junto em `sec_de_produto` e o
+navegador soma SH2 para formar SEC. Uma fonte da verdade, 1,3 MB a menos. O
+export confere a relação muitos-para-um e **para** se ela deixar de valer — se
+um SH2 caísse em duas seções a soma contaria em dobro, e caladamente.
+
+A armadilha das seis posições: toda função que lê célula tem que saber quantas
+ela tem. No app isso virou `posMedidaCruz()` ao lado de `posMedida()`, e nada
+fora do carregador toca nas células cruas — ver a seção 6.
+
 ### 5c. Metadados
 
 `dictionary.json` carrega o que descreve o conjunto, não os dados: hoje o
@@ -306,6 +344,7 @@ Na ordem:
 | Ranking | `municipality_totals.json` | município × ano | inicial |
 | Ranking (filtrado por categoria) | `municipality_composition_{sec,sh2}.json` | município × produto × ano | SEC inicial, SH2 sob demanda |
 | Ranking (filtrado por SH4) | `product_ranking.json` | produto × município × ano | sob demanda |
+| Ranking (filtrado por país) | `municipality_sh2_pais.json` | município × SH2 × país × ano | sob demanda |
 | Composição | `composition_*.json`, `municipality_composition_*.json` | produto × ano | SEC inicial, SH2 sob demanda |
 | Tendências | `municipality_totals.json` | município × ano | inicial |
 | Variação | `municipality_totals.json` | município × ano | inicial |

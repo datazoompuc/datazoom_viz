@@ -3,11 +3,12 @@ name: datazoom_viz
 description: >
   Conhecimento completo do repositório datazoom_viz (Data Zoom Amazônia).
   Use esta skill SEMPRE que o usuário mencionar a pasta datazoom_viz, qualquer
-  arquivo de app Shiny do repositório, scripts em apps/ ou scripts/, arquivos
-  em data/ ou data-raw/, workflows de GitHub Actions do repositório, ou qualquer
-  tarefa relacionada aos apps do site datazoom.com.br/amazonia. Também use quando
-  o usuário pedir para criar, editar, refatorar ou entender qualquer componente
-  desse repositório — mesmo que não cite o nome explicitamente.
+  arquivo de app Shiny do repositório, scripts em apps/ ou scripts/, os apps
+  em JavaScript de web/, arquivos em data/ ou data-raw/, workflows de GitHub
+  Actions do repositório, ou qualquer tarefa relacionada aos apps do site
+  datazoom.com.br/amazonia. Também use quando o usuário pedir para criar,
+  editar, refatorar ou entender qualquer componente desse repositório — mesmo
+  que não cite o nome explicitamente.
 ---
 
 # datazoom_viz — Conhecimento do Repositório
@@ -16,6 +17,40 @@ description: >
 
 Repositório: `<CAMINHO_LOCAL_DO_REPOSITORIO>`  
 Site: https://datazoom.com.br/amazonia
+
+---
+
+## Dois mundos no mesmo repositório
+
+Leia isto antes de qualquer outra coisa, porque os dois têm fluxo, deploy e
+documentação diferentes, e quase tudo neste arquivo fala só do primeiro.
+
+| | **Shiny** (`apps/`, `scripts/`) | **JavaScript** (`web/`) |
+|---|---|---|
+| o que é | 53 apps em R, um processo por app | páginas estáticas, sem build e sem servidor |
+| onde roda | shinyapps.io, via `deploy_shiny_script()` | GitHub Pages, via `deploy-pages.yml` |
+| de onde vêm os dados | o app lê o `.rds` de `data/` em tempo de execução | um script de `web/_export/` **pré-exporta** JSON/GeoJSON a partir da base de `data/` |
+| documentação | esta skill, `tutorial_novo_ui.md`, `troubleshooting.md` | `web/_export/*.md` (ver abaixo) |
+| situação | é o que existe para a maioria dos datasets | é para onde a migração está indo |
+
+**A migração para JS está em andamento, um app por vez.** Hoje existem dois:
+`web/comex_exp_municipio/` e `web/map_dz_munic_cempre/`. Os oito apps Shiny de
+COMEX que o primeiro substituiu foram apagados em nov/2026; a base de COMEX em
+`data/` continua, porque é dela que o export sai.
+
+**Se a tarefa é num app de `web/`, esta skill não basta.** Leia, em ordem:
+
+| arquivo | para quê |
+|---|---|
+| `web/_export/README.md` | o mapa dos outros, e o que cada script faz |
+| `web/_export/ARQUITETURA.md` | os princípios e as decisões, com os números que as justificam |
+| `web/_export/GUIA_base_long.md` | como a base de `data/` precisa estar para virar JSON |
+| `web/_export/RUNBOOK_comex.md`, `RUNBOOK_cempre.md` | o passo a passo de atualizar cada app |
+| `web/_export/SHARED.md` | o que os apps compartilham em `web/shared/` |
+| `web/_export/smoke_web.py` | o teste de fumaça; o cabeçalho explica a matriz de casos |
+
+Para **preparar uma base** de `data/` para um app novo de `web/`, use a skill
+`limpeza_bases`, que é sobre isso.
 
 ---
 
@@ -39,7 +74,16 @@ datazoom_viz/
 │   ├── app_manifest.csv       # dependências por app (auto-gerado — não editar)
 │   └── dataset_registry.csv   # mapeamento dataset → script (auto-gerado — não editar)
 ├── global/
-│   └── dza_lumen.css          # stylesheet compartilhado
+│   ├── dza_lumen.css          # stylesheet compartilhado dos apps Shiny
+│   └── *.rds                  # shapefiles (fronteiras, municípios)
+├── web/                       # os apps em JavaScript (sem build, sem servidor)
+│   ├── _export/               # scripts R que geram os JSON/GeoJSON, e os guias
+│   ├── shared/                # CSS, imagens e JS comuns aos apps web
+│   └── <app>/
+│       ├── index.html
+│       ├── app.js
+│       ├── style.css
+│       └── data/              # JSON/GeoJSON gerados pelo export (não editar à mão)
 └── .github/
     └── workflows/             # GitHub Actions
 ```
@@ -87,7 +131,21 @@ Cada app segue este fluxo de três camadas:
 
 ## Padrão Atual de UI (obrigatório em novos apps e migrações)
 
-Os três componentes abaixo são o padrão atual. Apps de referência já implementados: `ts_rais`, `ts_comex_exp_tot_pais`, `ts_energia_sistemas_isolados`.
+Os três componentes abaixo são o padrão atual. Apps de referência, conferidos
+em 08/12/2026 por terem os três de fato: **`ts_rais`**,
+**`ts_mapbiomas_cobertura`** e **`rk_mapbiomas_cobertura`**.
+
+> Esta linha citava `ts_comex_exp_tot_pais` e `ts_energia_sistemas_isolados`. O
+> primeiro foi apagado em nov/2026 com os outros sete apps de COMEX; o segundo
+> virou `apps/app_ts_sistemas_isolados.R`, mas os scripts dele continuam em
+> `scripts/ts_energia_sistemas_isolados/` — **o id do app e o nome da pasta de
+> scripts não são necessariamente iguais**, e quem decide é o `ui_script` do
+> manifest, não o palpite.
+
+Para saber quais apps estão completos sem depender desta lista: dos 19 com
+`language_mode = both` no manifest, 12 têm `materialSwitch`, `withSpinner` e
+`toggle_lang`. O jeito de conferir um app é procurar os três nos arquivos que o
+`ui_script` do manifest aponta.
 
 Para detalhes completos de implementação, leia: `tutorial_novo_ui.md`
 
@@ -145,6 +203,13 @@ Gerado por `scripts/generate_app_manifest.R` via GitHub Actions.
 Colunas: `app_id`, `language_mode`, `app_script`, `ui_script`, `server_script`, `param_script`, `css_file`, `dictionary_files`, `db_file`, `extra_files`.  
 Usado por `deploy_shiny_script()` para resolver dependências no deploy.
 
+**Uma célula pode ter vários caminhos, separados por `;`** (`db_file` e
+`dictionary_files` costumam ter). Quem for conferir se os arquivos existem
+precisa separar antes, senão conclui que falta arquivo que está lá.
+
+É também a resposta para "onde ficam os scripts deste app": o `ui_script`, não
+o nome da pasta deduzido do `app_id`.
+
 ### `config/dataset_registry.csv`
 Gerado por `scripts/build_dataset_registry.R` via GitHub Actions.  
 Colunas: `dataset_id`, `db_file`, `build_script`, `build_function`, `source_package`, `notes`.  
@@ -155,6 +220,11 @@ Ambos são atualizados automaticamente pelo workflow `.github/workflows/update-m
 ---
 
 ## Deploy
+
+**Só para os apps Shiny.** Os apps de `web/` vão para o GitHub Pages pelo
+`deploy-pages.yml`, a cada push na `main` que toque `web/`: não há
+`deploy_shiny_script()`, nem shinyapps.io, nem passo manual. Ver
+`web/_export/RUNBOOK_comex.md`.
 
 ```r
 source("scripts/deploy_shiny_script.R")
@@ -183,9 +253,22 @@ rsconnect::showLogs(appName = "app_app_id", account = "datazoom")
 5. Salva resultado em `reports/pnadc_update_status.csv` (também como artifact do Actions)
 6. Se qualquer dataset estiver `OUTDATED`, envia notificação no Slack via webhook
 
+### Os outros workflows
+
+| arquivo | o que faz |
+|---|---|
+| `check-comex-updates.yml` | dia 8 de cada mês: roda `Rscript data-raw/comex.R`, que confere a fonte e só reprocessa se houver mês novo, commita o `.rds` se ele mudou e avisa no Slack |
+| `update-manifest-registry.yml` | regenera `app_manifest.csv` e `dataset_registry.csv` |
+| `deploy-pages.yml` | republica o site dos apps de `web/` a cada push na `main` que toque `web/` |
+| `web-check.yml` | a cada PR que toque `web/`: monta o site com o mesmo recorte do deploy, valida os JSON e a sintaxe do JS, roda `web/_export/smoke_web.py` num navegador de verdade, e **reprova se algum script ou documento for junto para o site** (tudo em `_site` vira URL, e já aconteceu de um README ir ao ar) |
+
+Os dois últimos são do mundo JavaScript. Se um PR que mexe em `web/` falhar no
+CI, é no `web-check.yml` que está o motivo.
+
 ### Workflows planejados: check de outros datasets
 
-O padrão do PNADC deve ser replicado para outros datasets (COMEX, RAIS, etc.).  
+O padrão do PNADC deve ser replicado para os datasets que ainda não têm (RAIS,
+MapBiomas, etc.).  
 Ao criar um novo workflow de checagem, seguir o mesmo padrão:
 - Ler `dataset_registry.csv` filtrando pela `build_function` do dataset
 - Comparar versão local vs. fonte remota
@@ -198,9 +281,13 @@ Ao criar um novo workflow de checagem, seguir o mesmo padrão:
 
 **Regra ativa:** Apps com sufixo `_en` são a abordagem **antiga** e devem ser eliminados.
 
-**Estado atual:**
-- Apps já migrados para lang toggle: `ts_rais`, `ts_comex_exp_tot_pais`, `ts_energia_sistemas_isolados`
-- Demais apps com `_en` ainda não foram migrados
+**Estado atual**, do `config/app_manifest.csv` em 08/12/2026, e **é dele que a
+contagem sai, nunca de uma lista escrita à mão aqui**: de 53 apps, 19 estão em
+`both` (lang toggle pronto), 18 em `pt` e 16 em `en`, ou seja, ainda existem 16
+arquivos `app_*_en.R` no disco, um par para cada app em `pt`.
+
+Esta seção já disse, por meses, que os migrados eram três. A lista escrita à
+mão envelhece em silêncio; a coluna `language_mode` não.
 
 **Ao trabalhar em qualquer app:**
 - Se o app já tem lang toggle → não há arquivo `_en`, está correto
@@ -244,7 +331,10 @@ Nunca atualizar o site sem antes confirmar que o lang toggle está deployado e f
 - **PNADC** — mercado de trabalho e características socioeconômicas (IBGE, trimestral)
 
 ### Dados Econômicos
-- **COMEX** — comércio exterior brasileiro (Siscomex), mensal, desde 1989
+- **COMEX** — comércio exterior brasileiro (Siscomex), mensal, desde 1989.
+  Os oito apps Shiny foram apagados em nov/2026; quem mostra estes dados hoje é
+  `web/comex_exp_municipio/`. A base `data/comex_exp_munic_base.rds` continua,
+  porque é dela que o export sai
 - **RAIS** — mercado formal de trabalho, anual (Ministério do Trabalho)
 - **CEMPRE** — empresas formais (IBGE), 2006–2019
 - **PPM** — pecuária municipal, anual, desde 1974
