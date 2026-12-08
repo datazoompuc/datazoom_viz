@@ -19,6 +19,9 @@ saida <- if (length(args) >= 2) args[2] else "data"
 
 dir.create(saida, recursive = TRUE, showWarnings = FALSE)
 
+# Em teste (so alguns anos) nao da para exigir a serie completa
+parcial <- tolower(Sys.getenv("PNADC_PARCIAL", "false")) %in% c("true", "1", "sim")
+
 bases <- c("ibge_pnadc_taxas", "ibge_pnadc_atividades", "ibge_pnadc_ocupacoes",
            "ibge_pnadc_taxas_base", "ibge_pnadc_atividades_base", "ibge_pnadc_ocupacoes_base")
 
@@ -55,6 +58,20 @@ for (nome in bases) {
     if (nrow(perdidos) > 0) {
       stop(nome, ": a base nova perderia trimestres que a salva tinha (ex.: ",
            perdidos$ano[1], "-T", perdidos$tri[1], "). Nada foi gravado.")
+    }
+  }
+  # serie completa: comeca em 2012-T1 e nao tem buraco (anos anteriores ao ultimo com 4 trimestres)
+  if (!parcial) {
+    ult_ano <- max(trim_novo$ano)
+    if (min(trim_novo$ano) != 2012 || !(1 %in% trim_novo$tri[trim_novo$ano == 2012])) {
+      stop(nome, ": a serie nao comeca em 2012-T1.")
+    }
+    for (a in 2012:ult_ano) {
+      tris <- sort(trim_novo$tri[trim_novo$ano == a])
+      esperado <- if (a < ult_ano) 1:4 else seq_len(max(tris))
+      if (!identical(as.integer(tris), as.integer(esperado))) {
+        stop(nome, ": faltam trimestres em ", a, " (encontrei ", paste(tris, collapse = ","), ").")
+      }
     }
   }
   n_trim <- nrow(trim_novo)

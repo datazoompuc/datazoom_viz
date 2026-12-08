@@ -10,13 +10,20 @@ on:
   # com o ano 2024 quando este arquivo muda na branch pnadc-bases-separadas.
   push:
     branches: [pnadc-bases-separadas]
-    paths: ['.github/workflows/atualiza-pnadc.yml', 'scripts/pnadc_matriz.R']
+    paths: ['.github/workflows/atualiza-pnadc.yml', 'scripts/pnadc_matriz.R', 'scripts/pnadc_checa.R', 'scripts/pnadc_ftp.R', 'scripts/pnadc_combina.R', 'data-raw/ibge_pnadc.R']
+  # toda segunda: checa se o IBGE mudou algo e, se mudou, baixa tudo e abre PR
+  schedule:
+    - cron: '0 11 * * 1'
   workflow_dispatch:
     inputs:
       anos:
         description: 'Anos a processar, separados por espaco (ex.: 2024). Em branco = 2012 ate hoje. Use so para teste.'
         required: false
         default: ''
+      forcar:
+        description: 'Baixar tudo mesmo que o IBGE nao tenha mudado nada desde a ultima atualizacao'
+        type: boolean
+        default: false
       abrir_pr:
         description: 'Abrir PR com as bases novas (so funciona com "anos" em branco)'
         type: boolean
@@ -27,8 +34,46 @@ permissions:
   pull-requests: write
 
 jobs:
+  checa:
+    name: Checar se o IBGE mudou
+    runs-on: ubuntu-latest
+    outputs:
+      mudou: ${{ steps.checagem.outputs.mudou }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: r-lib/actions/setup-r@v2
+
+      - name: Dependencias do sistema
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential libssl-dev libcurl4-openssl-dev libxml2-dev
+
+      - name: Instalar httr2
+        run: |
+          Rscript -e "install.packages('httr2', repos = 'https://cloud.r-project.org')"
+          Rscript -e "stopifnot(requireNamespace('httr2', quietly = TRUE))"
+
+      # Compara a lista de arquivos do FTP com a assinatura salva em data/ibge_pnadc_fonte.csv.
+      # No teste por push, sempre baixa (forcar).
+      - name: Comparar o FTP com a ultima atualizacao
+        id: checagem
+        env:
+          PNADC_ANOS: ${{ inputs.anos || (github.event_name == 'push' && '2024' || '') }}
+          PNADC_FORCAR: ${{ inputs.forcar || github.event_name == 'push' }}
+        run: Rscript scripts/pnadc_checa.R
+
+      - name: Guardar a assinatura nova do FTP
+        uses: actions/upload-artifact@v4
+        with:
+          name: fonte-pnadc
+          path: fonte_nova/ibge_pnadc_fonte.csv
+          retention-days: 14
+
   matriz:
     name: Lista de anos e trimestres
+    needs: checa
+    if: ${{ needs.checa.outputs.mudou == 'true' }}
     runs-on: ubuntu-latest
     outputs:
       matriz: ${{ steps.lista.outputs.matriz }}
@@ -42,10 +87,10 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y build-essential libssl-dev libcurl4-openssl-dev libxml2-dev
 
-      - name: Instalar httr
+      - name: Instalar httr2
         run: |
-          Rscript -e "install.packages('httr', repos = 'https://cloud.r-project.org')"
-          Rscript -e "stopifnot(requireNamespace('httr', quietly = TRUE))"
+          Rscript -e "install.packages('httr2', repos = 'https://cloud.r-project.org')"
+          Rscript -e "stopifnot(requireNamespace('httr2', quietly = TRUE))"
 
       - name: Montar a lista
         id: lista
@@ -106,6 +151,7 @@ jobs:
   junta:
     name: Juntar os anos
     needs: processa
+    if: ${{ needs.processa.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -129,7 +175,18 @@ jobs:
           path: resultados
 
       - name: Juntar e gravar as bases
+        env:
+          PNADC_PARCIAL: ${{ inputs.anos != '' || github.event_name == 'push' }}
         run: Rscript scripts/pnadc_combina.R resultados data
+
+      - name: Baixar a assinatura do FTP
+        uses: actions/download-artifact@v4
+        with:
+          name: fonte-pnadc
+          path: fonte_nova
+
+      - name: Gravar a assinatura em data/
+        run: cp fonte_nova/ibge_pnadc_fonte.csv data/ibge_pnadc_fonte.csv
 
       - name: Guardar as bases finais (para conferir)
         uses: actions/upload-artifact@v4
@@ -143,10 +200,12 @@ jobs:
             data/ibge_pnadc_taxas_base.rds
             data/ibge_pnadc_atividades_base.rds
             data/ibge_pnadc_ocupacoes_base.rds
+            data/ibge_pnadc_fonte.csv
           retention-days: 14
 
       - name: Abrir PR com as bases novas
-        if: ${{ inputs.abrir_pr && inputs.anos == '' }}
+        if: ${{ (inputs.abrir_pr || github.event_name == 'schedule') && inputs.anos == '' }}
+        continue-on-error: true   # se o repositorio nao permitir PRs do Actions, as bases ficam no artefato
         uses: peter-evans/create-pull-request@v7
         with:
           branch: pnadc/atualizacao-automatica
@@ -164,3 +223,4 @@ jobs:
             data/ibge_pnadc_taxas_base.rds
             data/ibge_pnadc_atividades_base.rds
             data/ibge_pnadc_ocupacoes_base.rds
+            data/ibge_pnadc_fonte.csv

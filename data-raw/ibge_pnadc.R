@@ -69,14 +69,58 @@ out_dir <- Sys.getenv("PNADC_OUT", "data")
 
 # No Actions, cada job baixa os trimestres de UM ano (PNADC_ANO e PNADC_TRIS, ex. "1,2,3"),
 # um trimestre por vez para caber na memoria. Manualmente continua baixando tudo.
+# ── Robustez do download (item 4 da skill limpeza_bases) ─────────────────────
+
+# 1) rodar da raiz do repositorio
+if (!dir.exists("data") || !dir.exists("data-raw")) {
+    stop("Rode este script da raiz do repositorio datazoom_viz (setwd(\"caminho/para/datazoom_viz\")).")
+}
+dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
+dir.create(source_path, recursive = TRUE, showWarnings = FALSE)
+
+# 2) o pacote instalado precisa ter a funcao usada
+if (!exists("load_pnadc", envir = asNamespace("datazoom.social"))) {
+    stop("O pacote datazoom.social instalado nao tem load_pnadc(). Atualize com ",
+         "remotes::install_github(\"datazoompuc/datazoom.social\")")
+}
+
+# 3) repete cada consulta com pausa crescente: o FTP do IBGE as vezes recusa ou corta a conexao
+com_tentativas <- function(expr_fun, tentativas = 4, pausa = 30) {
+    for (i in seq_len(tentativas)) {
+        ok <- tryCatch({ expr_fun(); TRUE }, error = function(e) {
+            message("  tentativa ", i, " falhou: ", conditionMessage(e))
+            FALSE
+        })
+        if (ok) return(invisible(TRUE))
+        if (i < tentativas) Sys.sleep(pausa * i)
+    }
+    stop("O download falhou depois de ", tentativas, " tentativas.")
+}
+
+# 4) cada trimestre baixado e conferido; se a conferencia falhar, o arquivo e apagado
+#    (nada de arquivo pela metade no cache) e o download e repetido
+baixa_trimestre <- function(ano, tri) {
+    arquivo <- file.path(source_path, sprintf("pnadc_%d_%d.rds", ano, tri))
+    com_tentativas(function() {
+        load_pnadc(save_to = source_path, ano, quarters = tri, raw_data = FALSE, panel = "none")
+        if (!file.exists(arquivo)) stop("arquivo nao foi gerado: ", basename(arquivo))
+        d <- readr::read_rds(arquivo)
+        ok <- nrow(d) > 0 && all(d$Ano == ano) && all(d$Trimestre == tri)
+        if (!ok) { file.remove(arquivo); stop("arquivo vazio ou de outro trimestre: ", basename(arquivo)) }
+    })
+}
+
+# No Actions, cada job baixa os trimestres de UM ano (PNADC_ANO e PNADC_TRIS, ex. "1,2,3"),
+# um trimestre por vez para caber na memoria. Manualmente continua baixando tudo.
 if (nzchar(Sys.getenv("PNADC_ANO"))) {
     for (tri in as.integer(strsplit(Sys.getenv("PNADC_TRIS"), ",")[[1]])) {
-        load_pnadc(save_to = source_path, as.integer(Sys.getenv("PNADC_ANO")),
-                   quarters = tri, raw_data = FALSE, panel = "none")
+        baixa_trimestre(as.integer(Sys.getenv("PNADC_ANO")), tri)
     }
 } else {
-    load_pnadc(save_to = source_path, 2012:as.integer(format(Sys.Date(), "%Y")),
-               raw_data = FALSE, panel = "none")
+    com_tentativas(function() {
+        load_pnadc(save_to = source_path, 2012:as.integer(format(Sys.Date(), "%Y")),
+                   raw_data = FALSE, panel = "none")
+    }, pausa = 60)
 }
 
 # Lê a lista de arquivos baixados

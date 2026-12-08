@@ -10,9 +10,16 @@ Um único script, `data-raw/ibge_pnadc.R`, gera as 3 bases (taxas, atividades e 
 
 ## 2. Como atualizar
 
-**Pelo GitHub (recomendado):** aba *Actions* → *Atualiza PNADC* → *Run workflow*. O workflow lista os trimestres que
-já existem no FTP do IBGE, processa **um ano por job** (em paralelo) e um job final junta tudo e confere. Com
-`abrir_pr` marcado (e `anos` em branco), ele abre um PR com as bases novas. O campo `anos` serve só para teste.
+**Pelo GitHub (recomendado):** o workflow *Atualiza PNADC* (aba *Actions*) roda toda segunda-feira e também pode ser
+disparado à mão (*Run workflow*). Ele tem 4 etapas:
+
+1. **Checa** se o IBGE mudou algo (`scripts/pnadc_checa.R`): lê só a lista de arquivos do FTP (nome, data e tamanho) e
+   compara com a assinatura salva em `data/ibge_pnadc_fonte.csv`. **Se for igual, o workflow para aqui**, sem baixar nada.
+   O download pesado só roda se houver trimestre novo ou arquivo republicado. A opção `forcar` ignora a comparação.
+2. **Lista** os trimestres que existem no FTP (`scripts/pnadc_matriz.R`).
+3. **Processa um ano por job** (em paralelo): baixa e calcula as 3 bases daquele ano (`data-raw/ibge_pnadc.R`).
+4. **Junta** os anos (`scripts/pnadc_combina.R`), confere e grava as bases, e abre um PR (se *abrir_pr* estiver marcado, ou
+   na execução semanal). O campo `anos` serve só para teste: com ele, a serie fica parcial e o PR nao e aberto.
 
 **À mão:**
 
@@ -24,13 +31,17 @@ source("data-raw/ibge_pnadc.R")
 
 - **Baixe sempre todos os trimestres.** O IBGE revisa o deflator retroativamente a cada divulgação; reaproveitar
   arquivos de uma rodada anterior deixa a série inconsistente.
-- O link do IBGE não traz versão no endereço; por isso a atualização é por *rodar de novo* (semanal, ver
-  `scripts/check_pnadc_updates.R`), e não por checagem de conteúdo no script.
+- A checagem de atualização compara a lista de arquivos do FTP, e não os microdados: o endereço dos arquivos nao
+  muda, mas a data/tamanho mostrados no índice mudam quando o IBGE republica um trimestre.
 - Anos: de 2012 até o ano atual; só entram os trimestres que existem no FTP.
+- **Robustez do download:** o script confere que roda da raiz do repositório e que o `datazoom.social` tem `load_pnadc()`;
+  repete cada download até 4 vezes, com pausa crescente; e confere cada trimestre baixado (apaga o arquivo se vier
+  vazio ou do trimestre errado). A leitura do FTP usa `httr2`, também com repetição.
 - O script **para sem gravar** (`stop()`) se houver chave duplicada, território sem nome, rótulo PT vazio, número
-  de UFs diferente de 27, ou se a base nova perderia trimestres que a salva já tinha.
+  de UFs diferente de 27, série que não comece em 2012-T1 ou tenha trimestre faltando, ou se a base nova perderia
+  trimestres que a salva já tinha.
 - Tempo: horas, por causa do download (vários GB). No Actions, cada ano roda em um job separado.
-- Pacote exigido: `datazoom.social` do GitHub (`remotes::install_github("datazoompuc/datazoom.social")`).
+- Pacotes: `datazoom.social` do GitHub (`remotes::install_github("datazoompuc/datazoom.social")`) e `httr2`.
 
 ## 3. Arquivos gerados
 
@@ -39,6 +50,7 @@ source("data-raw/ibge_pnadc.R")
 | `data/ibge_pnadc_taxas_base.rds` | taxas e proporções por território × recorte demográfico × trimestre |
 | `data/ibge_pnadc_atividades_base.rds` | mesmos indicadores por atividade (CNAE) × setor |
 | `data/ibge_pnadc_ocupacoes_base.rds` | mesmos indicadores por ocupação (COD) × setor |
+| `data/ibge_pnadc_fonte.csv` | assinatura do FTP do IBGE na última atualização (usada só pela checagem) |
 
 **Chave** — taxas: `nivel × cod_territorio × recorte × categoria_pt × ano × trimestre`.
 Atividades e ocupações: a mesma chave + `setor`.
@@ -82,6 +94,6 @@ gerada (os 4 apps antigos que a leem continuam com a cópia que está em `data/`
 
 - Confirmar com o Antonio a convivência das bases antigas e novas até a migração dos apps.
 - Migrar o app `ts_ibge_pnadc_trabalho` para o JavaScript lendo `ibge_pnadc_taxas_base.rds` (export em `web/_export/`).
-- Ligar a checagem semanal (`check_pnadc_updates.R`) ao workflow `Atualiza PNADC`.
+- A checagem semanal antiga (`check_pnadc_updates.R`, com aviso no Slack) continua separada; decidir se o workflow novo a substitui.
 - Pedir que o repositório permita ao Actions criar PRs ("Allow GitHub Actions to create and approve pull requests").
 - Remover o gatilho temporário de `push` do workflow antes do merge.
