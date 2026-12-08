@@ -1,10 +1,18 @@
 ############################################################
-#### CÂMBIO: dólar comercial de venda (PTAX), média anual
+#### CÂMBIO: dólar de venda (PTAX de fechamento), média anual
 #### Gera, em ./data/, a base longa cambio_anual.rds.
 ####
 #### Fonte: Banco Central do Brasil, SGS série 1 ("Taxa de câmbio - Livre -
-#### Dólar americano (venda)"), cotação DIÁRIA de fechamento, via a API
-#### pública do SGS. A média anual é calculada aqui.
+#### Dólar americano (venda)"), via a API pública do SGS. A média anual é
+#### calculada aqui.
+####
+#### O QUE A SÉRIE 1 É, exatamente: a PTAX de venda, cotação de FECHAMENTO do
+#### dia. Os dois nomes descrevem o mesmo número, e por um tempo a
+#### documentação daqui tratava "PTAX" e "fechamento" como coisas diferentes.
+#### Conferido contra o próprio BCB em 2026-12-08, no serviço PTAX do Olinda
+#### (`CotacaoDolarDia`): 04/12 dá cotacaoVenda 5,69340 e a série 1 dá 5,6934;
+#### 07/12 dá 5,67060 contra 5,6706. A PTAX de cada janela é média de consultas
+#### a dealers; a do dia é a da última janela, por volta das 13h.
 ####
 #### Para que serve: o PIB municipal do IBGE vem em R$ mil correntes e a
 #### exportação do Comex Stat em US$ FOB. Qualquer razão entre os dois precisa
@@ -167,7 +175,10 @@ if (!is.null(salva) && !forcar_atualizacao) {
   if (length(ultimo_dia_salvo) == 1 && ultimo_dia_salvo >= ultimo_dia_fonte) {
     cat(sprintf("Sem novidade: a base já vai até %s. Nada a fazer.\n",
                 format(ultimo_dia_salvo, "%d/%m/%Y")))
-    quit(status = 0)
+    # `save = "no"` porque o README manda rodar por source(): sem isso, num
+    # RStudio o quit derruba a sessao podendo ainda perguntar do workspace.
+    # Mesmo padrao do data-raw/comex.R.
+    quit(save = "no", status = 0)
   }
 }
 

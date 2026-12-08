@@ -417,12 +417,20 @@
   // nothing else about them depends on it being adjustable.
   const TOP_N = 15;
 
-  // ---- Medidas: valor exportado (US$) e quantidade (kg) ----
+  // ---- Medidas: quatro, de duas naturezas ----
   //
-  // As duas viajam juntas em todo arquivo de dados, na mesma estrutura
-  // esparsa (ver o export). Trocar de medida não busca nada: só
-  // reconstrói os índices derivados a partir dos dados que já estão em
-  // memória, o que mantém o botão instantâneo.
+  // ABSOLUTAS: valor exportado (US$ FOB) e quantidade (kg). As duas viajam
+  // juntas em todo arquivo de dados, na mesma estrutura esparsa (ver o
+  // export), e são projetadas na origem.
+  //
+  // RELATIVAS: por habitante e % do PIB. Elas guardam o NUMERADOR em dólar e
+  // dividem na exibição, pelo motivo no comentário abaixo, e o denominador
+  // vem de um arquivo próprio, sob demanda.
+  //
+  // Trocar de medida não busca nada (fora o arquivo de denominadores, uma vez
+  // por carga): no máximo reconstrói os índices derivados do que já está em
+  // memória, e entre as três que compartilham a projeção em dólar não
+  // reconstrói nem isso.
   const MEDIDAS = ["valor", "kg", "percapita", "pib"];
 
   // "percapita" NAO e projetada na origem, ao contrario de valor e kg, e isso
@@ -443,7 +451,21 @@
   // memória. Só o que foi carregado é reconstruído: se o usuário nunca
   // abriu SH2, país ou o ranking SH4, esses continuam nulos e serão
   // construídos na medida corrente quando forem buscados.
+  // A projeção que os índices em memória refletem: "valor" ou "kg".
+  let projecaoConstruida = null;
+
   function rebuildPorMedida() {
+    // Valor, por habitante e % do PIB compartilham a MESMA projeção, porque as
+    // relativas guardam o numerador em dólar e dividem na exibição. Então
+    // alternar entre as três não tem índice nenhum para refazer, e refazer
+    // custava de 17 a 49 ms à toa. O `ARQUITETURA.md` afirmava isso como
+    // efeito colateral bom do desenho; era afirmação sem código.
+    //
+    // Os lazy loads projetam o que acabou de chegar por conta própria (ver
+    // ensureSh2Loaded e ensurePaisLoaded), então pular aqui não deixa dado
+    // novo sem projetar.
+    if (campoMedida() === projecaoConstruida) return;
+    projecaoConstruida = campoMedida();
     totalsByYear = groupByYear(municipalityTotals);
     regionTotalByYear = new Map(regionTotals.map((r) => [r.ano, r[campoMedida()]]));
     ({ totalsByMunicipio, municipioMeta, ufList } = buildMunicipioIndex(municipalityTotals));
@@ -521,7 +543,8 @@
   const state = {
     lang: "pt",
     year: null,
-    // "valor" (US$ FOB) ou "kg" (quantidade). Global: vale para todas as telas.
+    // Uma das quatro de MEDIDAS. Global: vale para todas as telas, e as telas
+    // que não a definem caem para "valor" avisando (ver medidaRelativaVale).
     medida: "valor",
     embed: false,
     view: "ranking", // "ranking" | "composition" | "change" | "trends" | "explore"
@@ -1811,8 +1834,14 @@
       opt.textContent = label;
       select.appendChild(opt);
     }
-    if (!state.rankingPaisCategoria || !items.some((i) => i.value === state.rankingPaisCategoria)) {
+    // Categoria inválida na URL curava o estado e o <select> e deixava a URL
+    // prometendo o que a tela não mostra, até a interação seguinte. O
+    // ensureCruzamentoLoaded já descartava país inválido reescrevendo a URL;
+    // aqui faltava.
+    const pedida = state.rankingPaisCategoria;
+    if (!pedida || !items.some((i) => i.value === pedida)) {
       state.rankingPaisCategoria = items.length ? items[0].value : null;
+      if (pedida && state.rankingPaisCategoria !== pedida) updateUrl();
     }
     select.value = state.rankingPaisCategoria || "";
   }
@@ -3804,10 +3833,11 @@
     document.getElementById("region-total-label").textContent = "";
   }
 
-  // Medida relativa precisa do arquivo de denominadores e de um ano que tenha
-  // denominador. Devolve true quando pode desenhar; quando nao pode, ja pintou
-  // o estado certo (carregando, ou a explicacao do ano sem denominador) e
-  // agendou o render seguinte.
+  // Medida relativa precisa do arquivo de denominadores. Devolve true quando
+  // ele já chegou; quando não, pinta o estado de carregando e agenda o render
+  // seguinte. A outra metade da condição, o ano TER denominador, é de quem
+  // chama: cada tela pinta a própria explicação (ver denominadorPronto,
+  // mostrarRankingSemDenominador e mostrarMudancaSemDenominador).
   function denominadorCarregado(mostrarCarregando) {
     if (!medidaRelativa() || denominadores) return true;
     mostrarCarregando();
@@ -4360,10 +4390,11 @@
     return compositionIndexSec;
   }
 
-  // Os arrays crus do JSON carregam as duas medidas ({produto, ano, valor,
-  // kg}), mas todo consumidor daqui lê `.valor`. Estas views projetam para
-  // a medida corrente, pela mesma razão que groupByYear projeta: normalizar
-  // na origem em vez de ensinar cada leitor sobre a troca.
+  // Os arrays crus do JSON carregam as duas medidas absolutas ({produto, ano,
+  // valor, kg}), mas todo consumidor daqui lê `.valor`. Estas views projetam
+  // para a medida corrente, pela mesma razão que groupByYear projeta:
+  // normalizar na origem em vez de ensinar cada leitor sobre a troca. Nas
+  // medidas relativas a projeção é a de valor, e a divisão vem depois.
   function compositionRowsFor(level) {
     if (level === "pais") return compositionPaisView || [];
     if (level === "sh2") return compositionSh2View || [];
@@ -5505,7 +5536,11 @@
       swatch.style.borderColor = s.color;
       const label = document.createElement("span");
       label.className = "label";
-      const noBaseSuffix = s.undefinedIndex ? ` (${t.explore_no_base.replace("{year}", dictionary.year_inicio)})` : "";
+      // O ano base é o primeiro ano DA SÉRIE, que nas medidas relativas não é
+      // o início da série de COMEX: por habitante começa em 2001 e % do PIB
+      // em 2002, e o rótulo dizia 1997 nos dois casos.
+      const anoBase = s.years && s.years.length ? s.years[0] : dictionary.year_inicio;
+      const noBaseSuffix = s.undefinedIndex ? ` (${t.explore_no_base.replace("{year}", anoBase)})` : "";
       label.textContent = s.label + noBaseSuffix;
       label.title = (s.fullLabel || s.label) + noBaseSuffix;
       item.appendChild(swatch);

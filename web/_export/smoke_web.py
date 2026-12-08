@@ -455,6 +455,18 @@ def casos_comex():
         "linhas_contem": ["o PIB municipal do IBGE vai de 2002 a 2023"],
     })
 
+    # Categoria de país inválida na URL: o app cura o estado e o <select>, e
+    # precisa curar a URL também, senão ela promete o que a tela não mostra.
+    # SÓ O SH2 reproduz: as categorias dele chegam sob demanda, depois do
+    # updateUrl() do init. No SEC a cura já acontecia antes.
+    casos.append({
+        "nome": "Ranking x pais/categoria invalida no sh2",
+        "query": ("lang=pt&year=2015&view=ranking&rankorientation=pais"
+                  "&rankpaisnivel=sh2&rankpaiscategoria=NAO EXISTE"),
+        "normaliza_extra": {"rankpaiscategoria"},
+        "url_sem": ["NAO EXISTE", "NAO%20EXISTE", "NAO+EXISTE"],
+    })
+
     # O Mapa também não define a medida: ele colore o município pela categoria
     # do produto principal, não por um valor. Deixar "por habitante"
     # selecionável ali acendia o botão sem nada mudar no mapa, e PULAVA O ANO,
@@ -750,6 +762,16 @@ def roda_app(pagina, base, app, cfg, falhas):
         if proibido and proibido in r.get("titulo", ""):
             falhas.append((f"{app}/{nome}",
                            f"o título anuncia {proibido!r} e o filtro não filtrou: {r['titulo']!r}", url))
+            continue
+
+        # `url_sem`: pedaços que NÃO podem sobrar na URL que o app reescreveu.
+        # Pega o inverso do "parâmetro ignorado": valor inválido que o app
+        # descartou da tela e esqueceu na URL, prometendo o que não mostra.
+        sobrou = [p for p in caso.get("url_sem", []) if p in r.get("efetiva", "")]
+        if sobrou:
+            falhas.append((f"{app}/{nome}",
+                           "a URL reescrita ainda carrega: "
+                           + "; ".join(repr(p) for p in sobrou), url))
             continue
 
         # `linhas_minimo`: quantas linhas a tela precisa ter desenhado.

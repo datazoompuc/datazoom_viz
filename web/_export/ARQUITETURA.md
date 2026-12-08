@@ -303,7 +303,11 @@ dados crus, e todo índice derivado já sai projetado. Dividir ali faria
 razões de municípios com populações diferentes. Soma de per capita não é per
 capita da soma. Então `campoMedida()` devolve o **numerador** em per capita, e
 a divisão acontece na exibição, depois da agregação. Efeito colateral bom:
-alternar entre valor e per capita não reconstrói índice nenhum.
+alternar entre valor e per capita não reconstrói índice nenhum — e isso agora
+é verdade no código, não só no desenho: `rebuildPorMedida` compara a projeção
+corrente com a construída e volta sem fazer nada quando as duas são "valor",
+que é o caso de valor, por habitante e % do PIB entre si. Antes ele refazia
+tudo, de 17 a 49 ms, para chegar ao mesmo lugar.
 
 **O denominador do escopo não é a soma de quem aparece na lista.** Com um
 estado filtrado, o total divide pela população daquele estado inteiro, não pela
@@ -356,7 +360,7 @@ R$ mil correntes e a exportação em US$ FOB. O `denominadores.json` carrega o
 PIB cru e a taxa anual LADO A LADO, em vez do PIB já convertido: quem abre o
 arquivo vê os dois ingredientes, a taxa pode aparecer na interface, e trocar de
 série cambial não obriga a reexportar o PIB. A taxa sai de `data-raw/cambio.R`,
-média anual da PTAX diária de venda, dentro do repositório por decisão de
+média anual da PTAX de venda de fechamento, dentro do repositório por decisão de
 produto (issue #270).
 
 Onde ela vale, depois de ler cada tela em vez de supor:

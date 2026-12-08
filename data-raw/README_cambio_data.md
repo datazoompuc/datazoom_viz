@@ -5,8 +5,18 @@
 ## Fonte
 
 Banco Central do Brasil, **SGS série 1**, "Taxa de câmbio - Livre - Dólar
-americano (venda)", cotação **diária de fechamento**, pela API pública do SGS.
-A média anual é calculada aqui, não vem pronta da fonte.
+americano (venda)", pela API pública do SGS. A média anual é calculada aqui,
+não vem pronta da fonte.
+
+**O que a série 1 é, exatamente:** a **PTAX de venda, cotação de fechamento**
+do dia. Os dois nomes descrevem o mesmo número, e esta documentação já tratou
+"PTAX" e "fechamento" como coisas diferentes. Conferido contra o próprio BCB
+em 08/12/2026, no serviço PTAX do Olinda (`CotacaoDolarDia`): 04/12 dá
+`cotacaoVenda` 5,69340 e a série 1 dá 5,6934; 07/12 dá 5,67060 contra 5,6706.
+A PTAX de cada janela do dia é média de consultas a dealers; a do dia é a da
+última janela, por volta das 13h. Isso importa porque o texto de
+`unidades.cambio` viaja dentro do `denominadores.json` e pode aparecer na
+interface.
 
 Unidade: reais por dólar. Cobertura: 1997 em diante, um registro por ano.
 
@@ -50,7 +60,9 @@ dólar (a faixa existe para pegar unidade trocada ou série errada, não para
 julgar política cambial); um ano passado não for de janeiro a dezembro, ou tiver
 menos de 200 pregões, que são as duas caras de um download truncado; a fonte não
 tiver nenhum pregão do ano corrente depois de 20 de janeiro; ou a base nova
-perder algum ano que a salva já tinha.
+perder algum ano que a salva já tinha — esta última só vale com
+`forcar_atualizacao <- FALSE`, porque forçar a atualização é justamente dizer
+que a base salva não manda.
 
 **Tem teste, e ele não usa a rede.**
 
@@ -72,7 +84,7 @@ Uma linha por ano.
 | Coluna | O que é |
 |---|---|
 | `ano` | chave |
-| `cambio_medio` | média aritmética das cotações diárias de fechamento do ano, em R$/US$ |
+| `cambio_medio` | média aritmética das PTAX de fechamento diárias do ano, em R$/US$ |
 | `n_dias` | pregões que entraram na média |
 | `primeiro_dia`, `ultimo_dia` | primeiro e último pregão observado no ano |
 | `ano_parcial` | `TRUE` quando o ano ainda não fechou |

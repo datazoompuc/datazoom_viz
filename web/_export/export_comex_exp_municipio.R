@@ -493,7 +493,10 @@ denominadores <- list(
   unidades = list(
     populacao = "habitantes",
     pib = "R$ mil correntes",
-    cambio = "R$ por US$, media anual da PTAX de venda"
+    # Este texto viaja no JSON e pode aparecer na interface, entao ele diz o
+    # que a serie 1 do SGS e de fato: PTAX de venda, cotacao de fechamento.
+    # Ver data-raw/README_cambio_data.md.
+    cambio = "R$ por US$, media anual da PTAX de venda (fechamento)"
   ),
   anos_populacao = sort(unique(den_pop$ano)),
   anos_pib = sort(unique(den_pib$ano)),
