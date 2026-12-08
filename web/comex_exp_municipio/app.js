@@ -157,7 +157,11 @@
       unit_percapita: "US$ por habitante",
       medida_percapita_indisponivel: "Por habitante não vale na Composição: ela empilha estados, e somar valores já divididos por populações diferentes soma razões, não pessoas.",
       medida_percapita_indisponivel_mapa: "Por habitante não vale no Mapa: ele colore o município pela categoria do produto principal, não por um valor.",
-      medida_percapita_sem_ano: "Sem denominador para {ano}. O app não inventa: a população do IBGE não tem 2023, e o PIB municipal para em 2023.",
+      medida_sem_denominador: "Sem denominador para {ano}. O app não inventa: {serie} vai de {de} a {ate}{buracos}.",
+      denom_buracos: ", sem {anos}",
+      denom_serie_percapita: "a população do IBGE",
+      denom_serie_pib: "o PIB municipal do IBGE",
+      medida_par_ajustado: "A comparação foi para {a} → {b}, que é a faixa com denominador.",
       medida_ano_ajustado: "O ano foi para {novo}, porque não há denominador em {antigo}.",
       medida_hint_produto: "Somar quilos de produtos diferentes compara peso, não importância econômica",
       unit_kg: "kg",
@@ -342,7 +346,11 @@
       unit_percapita: "US$ per inhabitant",
       medida_percapita_indisponivel: "Per capita does not apply in Composition: it stacks states, and adding up values already divided by different populations adds ratios, not people.",
       medida_percapita_indisponivel_mapa: "Per capita does not apply on the Map: it colors each municipality by its main product's category, not by a value.",
-      medida_percapita_sem_ano: "No denominator for {ano}. The app does not invent one: IBGE has no 2023 population, and municipal GDP stops at 2023.",
+      medida_sem_denominador: "No denominator for {ano}. The app does not invent one: {serie} runs from {de} to {ate}{buracos}.",
+      denom_buracos: ", without {anos}",
+      denom_serie_percapita: "IBGE's population",
+      denom_serie_pib: "IBGE's municipal GDP",
+      medida_par_ajustado: "The comparison moved to {a} → {b}, the range that has a denominator.",
       medida_ano_ajustado: "Year moved to {novo}: there is no denominator for {antigo}.",
       medida_hint_produto: "Adding up kilos across different products compares weight, not economic importance",
       unit_kg: "kg",
@@ -983,6 +991,7 @@
       // Primeira carga: a medida ja esta escolhida e so agora da para saber
       // se o ano tem denominador.
       ajustaAnoAoDenominador(trocaDeMedidaPendente);
+      ajustaParAoDenominador(trocaDeMedidaPendente);
       trocaDeMedidaPendente = false;
     }), () => { denominadoresPromise = null; });
     return denominadoresPromise;
@@ -1114,6 +1123,31 @@
     return aplicaDenominador(soma, denomDoEscopo(municipio, uf, ano));
   }
 
+  // A frase do "sem denominador" sai do DADO, não de anos escritos na mão.
+  // Ela dizia "a população do IBGE não tem 2023, e o PIB municipal para em
+  // 2023" para qualquer ano: para 1997, que é o começo da série de COMEX, a
+  // explicação estava simplesmente errada — ali o motivo é a população só
+  // começar em 2001 e o PIB em 2002. E citar 2023 na mão enferruja no dia em
+  // que o IBGE publicar 2024.
+  function textoSemDenominador(ano) {
+    const t = I18N[state.lang];
+    const d = denomAtual();
+    if (!d || !d.anos.size) return t.medida_sem_denominador;
+    const anos = [...d.anos].sort((a, b) => a - b);
+    const de = anos[0];
+    const ate = anos[anos.length - 1];
+    const buracos = [];
+    for (let y = de + 1; y < ate; y++) if (!d.anos.has(y)) buracos.push(y);
+    return t.medida_sem_denominador
+      .replace("{ano}", ano)
+      .replace("{serie}", t["denom_serie_" + state.medida] || "")
+      .replace("{de}", de)
+      .replace("{ate}", ate)
+      .replace("{buracos}", buracos.length
+        ? t.denom_buracos.replace("{anos}", buracos.join(", "))
+        : "");
+  }
+
   function anoSemDenominador(ano) {
     const d = denomAtual();
     return !!d && !d.anos.has(ano);
@@ -1160,6 +1194,45 @@
   // uma troca de medida e trataria o ano como se fosse o da URL.
   let trocaDeMedidaPendente = false;
 
+  // true quando o par de anos da Variação é escolha de uma pessoa: veio na
+  // URL, ou foi mexido num dos dois selects.
+  let parDeAnosEscolhidoPelaPessoa = false;
+
+  // O MESMO ajuste do ano, para o PAR de anos da Variação.
+  //
+  // Sem isto a Variação nascia morta nas medidas relativas: o par padrão é a
+  // série inteira de COMEX, 1997 a 2026, e 1997 não tem população nem PIB.
+  // Escolher "por habitante" ali dava uma tela com uma frase e nenhuma linha,
+  // e ninguém dizia que bastava mexer no ano A.
+  //
+  // yearA vai para o primeiro ano com denominador e yearB para o último, que
+  // é o que "a série inteira" quer dizer dentro do que o denominador cobre.
+  // Ano escolhido a mão não se mexe, igual ao ajuste do ano único: escolher a
+  // medida é que dá licença, porque é pedir um ano que tenha denominador.
+  function ajustaParAoDenominador(trocaDeMedida = false) {
+    const d = denomAtual();
+    if (!d || !d.anos.size) return;
+    if (d.anos.has(state.yearA) && d.anos.has(state.yearB)) return;
+    if (parDeAnosEscolhidoPelaPessoa && !trocaDeMedida) return;
+    const anos = [...d.anos].sort((a, b) => a - b);
+    const antigoA = state.yearA;
+    const antigoB = state.yearB;
+    if (!d.anos.has(state.yearA)) state.yearA = anos[0];
+    if (!d.anos.has(state.yearB)) state.yearB = anos[anos.length - 1];
+    if (state.yearA === antigoA && state.yearB === antigoB) return;
+    const selA = document.getElementById("change-year-a");
+    const selB = document.getElementById("change-year-b");
+    if (selA) selA.value = state.yearA;
+    if (selB) selB.value = state.yearB;
+    updateUrl();
+    // O aviso é um só, e na Variação o seletor de ano único está escondido:
+    // avisar do par é o que faz sentido ali. Nas outras telas, o contrário.
+    if (state.view === "change") {
+      avisoAnoAjustado = I18N[state.lang].medida_par_ajustado
+        .replace("{a}", state.yearA).replace("{b}", state.yearB);
+    }
+  }
+
   function ajustaAnoAoDenominador(trocaDeMedida = false) {
     const d = denomAtual();
     if (!d || !d.anos.size) return;
@@ -1180,8 +1253,10 @@
     // `false` porque este pulo e do app, nao da pessoa: marcar como escolha
     // dela bloquearia o proximo ajuste legitimo.
     applyYear(destino, false);
-    avisoAnoAjustado = I18N[state.lang].medida_ano_ajustado
-      .replace("{novo}", destino).replace("{antigo}", antigo);
+    if (state.view !== "change") {
+      avisoAnoAjustado = I18N[state.lang].medida_ano_ajustado
+        .replace("{novo}", destino).replace("{antigo}", antigo);
+    }
   }
 
   // ---- Product ranking (SH4): lazy-loaded on first visit to that view ----
@@ -2312,12 +2387,11 @@
     // valid, common default for every view except Variação, which forces
     // a concrete state itself the first time it's opened (see setView).
     state.uf = ufList.includes(qState) ? qState : null;
-    state.yearA = Number.isFinite(qYearA) && qYearA >= dictionary.year_inicio && qYearA <= dictionary.year_final
-      ? qYearA
-      : dictionary.year_inicio;
-    state.yearB = Number.isFinite(qYearB) && qYearB >= dictionary.year_inicio && qYearB <= dictionary.year_final
-      ? qYearB
-      : dictionary.year_final;
+    const aVeioDaUrl = Number.isFinite(qYearA) && qYearA >= dictionary.year_inicio && qYearA <= dictionary.year_final;
+    const bVeioDaUrl = Number.isFinite(qYearB) && qYearB >= dictionary.year_inicio && qYearB <= dictionary.year_final;
+    parDeAnosEscolhidoPelaPessoa = aVeioDaUrl || bVeioDaUrl;
+    state.yearA = aVeioDaUrl ? qYearA : dictionary.year_inicio;
+    state.yearB = bVeioDaUrl ? qYearB : dictionary.year_final;
     state.changeOrientation = ORIENTACOES.includes(qChangeOrientation) ? qChangeOrientation : "municipio";
     state.changeAggLevel = ["all", "sec", "sh2"].includes(qChangeAggLevel) ? qChangeAggLevel : "all";
     state.changeCategory = qChangeCategory || null;
@@ -2825,11 +2899,17 @@
     yearBSelect.value = state.yearB;
     yearASelect.addEventListener("change", (e) => {
       state.yearA = parseInt(e.target.value, 10);
+      parDeAnosEscolhidoPelaPessoa = true;
+      avisoAnoAjustado = null;
+      aplicarMedida();
       updateUrl();
       renderChange();
     });
     yearBSelect.addEventListener("change", (e) => {
       state.yearB = parseInt(e.target.value, 10);
+      parDeAnosEscolhidoPelaPessoa = true;
+      avisoAnoAjustado = null;
+      aplicarMedida();
       updateUrl();
       renderChange();
     });
@@ -2889,6 +2969,7 @@
     rebuildPorMedida();
     aplicarMedida();
     ajustaAnoAoDenominador(true);
+    ajustaParAoDenominador(true);
     if (denomPorMedida) trocaDeMedidaPendente = false;
     updateUrl();
     render();
@@ -3787,7 +3868,7 @@
 
   function mostrarRankingSemDenominador() {
     document.getElementById(RANKING_IDS.rows).innerHTML =
-      `<div class="rank-vazio">${I18N[state.lang].medida_percapita_sem_ano.replace("{ano}", state.year)}</div>`;
+      `<div class="rank-vazio">${textoSemDenominador(state.year)}</div>`;
     document.getElementById("region-total-label").textContent = "";
   }
 
@@ -4544,7 +4625,7 @@
 
   function mostrarMudancaSemDenominador(ano) {
     document.getElementById("change-rows").innerHTML =
-      `<div class="rank-vazio">${I18N[state.lang].medida_percapita_sem_ano.replace("{ano}", ano)}</div>`;
+      `<div class="rank-vazio">${textoSemDenominador(ano)}</div>`;
   }
 
   function renderChange() {

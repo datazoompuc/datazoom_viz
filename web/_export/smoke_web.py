@@ -158,8 +158,16 @@ SONDA_COMEX = """() => {
     // primeira. Número pequeno não aparece no topo de um ranking ordenado
     // por tamanho, e era justamente nele que o formato errava: por habitante
     // abaixo de US$ 1 virava "US$ 0", indistinguível de não ter exportado.
-    linhas: [...document.querySelectorAll('#ranking-rows .rank-row, #change-rows .change-row')]
+    linhas: [...document.querySelectorAll('#ranking-rows .rank-row, #change-rows .change-row, .rank-vazio')]
       .map(e => e.textContent.replace(/\\s+/g, ' ').trim()).join(' | '),
+    // A CONTAGEM de linhas, separada do piso de marcas. O piso não serve
+    // aqui: uma Variação sem nenhuma linha ainda tem a legenda e os
+    // cabeçalhos das colunas, uns nove elementos `change-*`, e passava
+    // folgado. Foi assim que a Variação nascendo vazia nas medidas relativas
+    // escapou da fumaça — os dois casos que existiam passavam os anos na mão
+    // e contornavam o defeito sem saber.
+    nLinhas: document.querySelectorAll(
+      '#ranking-rows .rank-row, #change-rows .change-row').length,
     efetiva: location.search,
   };
 }"""
@@ -384,6 +392,40 @@ def casos_comex():
         "query": "lang=pt&year=2015&view=ranking&medida=pib",
         "spark_subcaminhos": 1,
         "spark_difere_de": "Sparkline/por habitante",
+    })
+
+    # A Variação nascia morta nas medidas relativas: o par de anos padrão é a
+    # série inteira de COMEX, 1997 a 2026, e 1997 não tem população nem PIB.
+    # Agora o par anda para a faixa que tem denominador, e avisa.
+    #
+    # `yeara`/`yearb` em normaliza_extra porque é justamente o que muda.
+    casos.append({
+        "nome": "Relativas/Variacao com par de anos padrao",
+        "query": "lang=pt&view=change&medida=percapita",
+        "normaliza_extra": {"yeara", "yearb"},
+        "linhas_minimo": 400,
+        "aviso_comeca": "A comparação foi para 2001 → 2026",
+    })
+    casos.append({
+        "nome": "Relativas/Variacao em % do PIB com par padrao",
+        "query": "lang=pt&view=change&medida=pib",
+        "normaliza_extra": {"yeara", "yearb"},
+        "linhas_minimo": 100,
+        "aviso_comeca": "A comparação foi para 2002 → 2023",
+    })
+    # Par escrito na URL é escolha de quem abriu o link: não se mexe, e aí a
+    # frase do "sem denominador" tem que explicar o motivo CERTO. Ela dizia
+    # "a população do IBGE não tem 2023" para qualquer ano, inclusive para
+    # 1997, onde o motivo é a série começar em 2001.
+    casos.append({
+        "nome": "Relativas/par na URL fica, com a frase certa",
+        "query": "lang=pt&view=change&medida=percapita&yeara=1997&yearb=2020",
+        "linhas_contem": ["a população do IBGE vai de 2001 a 2026, sem 2023"],
+    })
+    casos.append({
+        "nome": "Relativas/frase do PIB traz a faixa do PIB",
+        "query": "lang=pt&view=ranking&medida=pib&year=2024",
+        "linhas_contem": ["o PIB municipal do IBGE vai de 2002 a 2023"],
     })
 
     # O Mapa também não define a medida: ele colore o município pela categoria
@@ -681,6 +723,13 @@ def roda_app(pagina, base, app, cfg, falhas):
         if proibido and proibido in r.get("titulo", ""):
             falhas.append((f"{app}/{nome}",
                            f"o título anuncia {proibido!r} e o filtro não filtrou: {r['titulo']!r}", url))
+            continue
+
+        # `linhas_minimo`: quantas linhas a tela precisa ter desenhado.
+        if "linhas_minimo" in caso and r.get("nLinhas", 0) < caso["linhas_minimo"]:
+            falhas.append((f"{app}/{nome}",
+                           f"só {r.get('nLinhas', 0)} linha(s) na tela, esperado ao menos "
+                           f"{caso['linhas_minimo']}", url))
             continue
 
         # `aviso_comeca`: o começo do texto esperado na linha de aviso, ou ""
