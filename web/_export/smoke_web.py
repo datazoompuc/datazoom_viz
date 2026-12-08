@@ -181,6 +181,13 @@ SONDA_COMEX = """() => {
     // desenho, e contar os subcaminhos permite exigir o buraco onde não há
     // denominador.
     spark: document.getElementById('spark-line').getAttribute('d') || '',
+    // O grupo de medidas está na tela? O Mapa não usa medida nenhuma e
+    // esconde o grupo inteiro; as outras telas mostram, mesmo desabilitando
+    // parte dos botões.
+    medidaVisivel: (() => {
+      const g = document.getElementById('medida-group');
+      return !!g && g.getClientRects().length > 0;
+    })(),
     // O texto de TODAS as linhas do Ranking e da Variação, não só da
     // primeira. Número pequeno não aparece no topo de um ranking ordenado
     // por tamanho, e era justamente nele que o formato errava: por habitante
@@ -370,6 +377,9 @@ def casos_comex():
         "query": "lang=pt&year=2015&view=composition&medida=percapita",
         "normaliza_extra": {"medida"},
         "aviso_comeca": "Por habitante não vale na Composição",
+        # Aqui o grupo FICA na tela, com os dois botões desabilitados e a
+        # explicação ao lado. É o contraste com o Mapa, que esconde o grupo.
+        "medida_visivel": True,
     })
 
     # A linha de aviso é uma só, e por um tempo a Composição a ocupou
@@ -467,17 +477,20 @@ def casos_comex():
         "url_sem": ["NAO EXISTE", "NAO%20EXISTE", "NAO+EXISTE"],
     })
 
-    # O Mapa também não define a medida: ele colore o município pela categoria
-    # do produto principal, não por um valor. Deixar "por habitante"
-    # selecionável ali acendia o botão sem nada mudar no mapa, e PULAVA O ANO,
-    # porque o ajuste ao denominador roda na troca de medida. A explicação é a
-    # do Mapa, não a da Composição.
+    # O Mapa não usa medida NENHUMA: ele colore o município pela categoria do
+    # produto principal, e o tooltip mostra valor e quilo lado a lado, sempre.
+    # Por isso o grupo inteiro sai da tela, em vez de ficar com botões inertes.
+    #
+    # E a medida escolhida SOBREVIVE: sem `normaliza_extra`, este caso exige
+    # que `medida=percapita` continue na URL depois do Mapa. Derrubar para
+    # valor fazia a pessoa perder a escolha sem ver explicação nenhuma, já que
+    # não há controle na tela para explicar.
     casos.append({
-        "nome": "Relativas/Mapa cai para valor",
+        "nome": "Relativas/Mapa esconde o grupo de medidas",
         "query": "lang=pt&year=2015&view=map&medida=percapita",
-        "normaliza_extra": {"medida"},
-        "aviso_comeca": "Por habitante não vale no Mapa",
+        "medida_visivel": False,
     })
+
 
     # Número pequeno não pode virar zero.
     #
@@ -762,6 +775,14 @@ def roda_app(pagina, base, app, cfg, falhas):
         if proibido and proibido in r.get("titulo", ""):
             falhas.append((f"{app}/{nome}",
                            f"o título anuncia {proibido!r} e o filtro não filtrou: {r['titulo']!r}", url))
+            continue
+
+        # `medida_visivel`: o grupo de medidas tem que estar (ou não estar) na
+        # tela. Controle visível que não faz nada é pior que controle ausente.
+        if "medida_visivel" in caso and r.get("medidaVisivel") != caso["medida_visivel"]:
+            falhas.append((f"{app}/{nome}",
+                           f"grupo de medidas visível={r.get('medidaVisivel')}, "
+                           f"esperado {caso['medida_visivel']}", url))
             continue
 
         # `url_sem`: pedaços que NÃO podem sobrar na URL que o app reescreveu.

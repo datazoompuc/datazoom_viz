@@ -156,7 +156,6 @@
       medida_pib_ressalva: "Exportação é valor bruto e PIB é valor adicionado, então passar de 100% acontece. E o MDIC atribui a exportação à sede do exportador, não ao município onde se produziu.",
       unit_percapita: "US$ por habitante",
       medida_percapita_indisponivel: "Por habitante não vale na Composição: ela empilha estados, e somar valores já divididos por populações diferentes soma razões, não pessoas.",
-      medida_percapita_indisponivel_mapa: "Por habitante não vale no Mapa: ele colore o município pela categoria do produto principal, não por um valor.",
       medida_sem_denominador: "Sem denominador para {ano}. O app não inventa: {serie} vai de {de} a {ate}{buracos}.",
       denom_buracos: ", sem {anos}",
       denom_serie_percapita: "a população do IBGE",
@@ -345,7 +344,6 @@
       medida_pib_ressalva: "Exports are gross value and GDP is value added, so above 100% does happen. And MDIC attributes exports to the exporter's head office, not the municipality where the goods were produced.",
       unit_percapita: "US$ per inhabitant",
       medida_percapita_indisponivel: "Per capita does not apply in Composition: it stacks states, and adding up values already divided by different populations adds ratios, not people.",
-      medida_percapita_indisponivel_mapa: "Per capita does not apply on the Map: it colors each municipality by its main product's category, not by a value.",
       medida_sem_denominador: "No denominator for {ano}. The app does not invent one: {serie} runs from {de} to {ate}{buracos}.",
       denom_buracos: ", without {anos}",
       denom_serie_percapita: "IBGE's population",
@@ -704,6 +702,12 @@
   let sparkSeries = [];
   let sparkXFor = null;
   let sparkYFor = null;
+  // Como formatar o que a faixa guarda. Não dá para o tooltip chamar
+  // fmtAbbrev direto: ele decide pela medida CORRENTE, e numa tela sem o
+  // controle a faixa guarda valor absoluto. Com medida=kg aberta e o Mapa na
+  // tela, isso escreveria o total em dólares com unidade de peso — era
+  // exatamente o defeito do achado 6, de volta por outra porta.
+  let sparkFormata = fmtAbbrevValor;
 
   // ---- Lazy-load failure handling ----
   //
@@ -3012,31 +3016,28 @@
   // populacao do escopo) e o grafico seria so uma mudanca de escala, legitima,
   // mas a tela nao foi separada em duas aqui.
   //
-  // O MAPA nao usa a medida de jeito nenhum: ele colore o municipio pela
-  // categoria do produto principal, e o tooltip mostra valor e quilo lado a
-  // lado, sempre. Deixar "por habitante" selecionavel ali fazia tres coisas
-  // erradas de uma vez: o botao acendia sem nada mudar no mapa; escolher a
-  // medida PULAVA O ANO, porque o ajuste ao denominador roda na troca, e no
-  // mapa o ano e tudo; e a bandeira de "troca de medida esperando o
-  // denominador" ficava ligada para sempre, porque o mapa nunca busca o
-  // arquivo de denominadores. Essa bandeira presa reaparecia depois, na
-  // primeira tela que buscasse o arquivo, pulando o ano que a pessoa tinha
-  // escolhido no meio do caminho.
-  //
   // As outras telas ordenam ou mostram nivel por entidade, onde cada numero
   // tem o proprio denominador e nada e somado entre municipios sem passar por
   // totalDoEscopo.
+  //
+  // O MAPA nao entra nesta regra porque ele nao usa medida NENHUMA: colore o
+  // municipio pela categoria do produto principal, e o tooltip mostra valor e
+  // quilo lado a lado, sempre. Ele resolve escondendo o grupo inteiro (ver
+  // medidaDefinidaNaTela e setView), que e diferente de desabilitar: por um
+  // tempo ele desabilitou so as duas relativas e sobraram dois botoes
+  // habilitados e inertes, pior que nao ter grupo. Escondido, a medida
+  // escolhida fica guardada e volta intacta quando a pessoa sai do mapa.
   function medidaRelativaVale(view) {
-    return view !== "composition" && view !== "map";
+    return view !== "composition";
   }
 
-  // Por que a medida relativa não vale ali. A razão é diferente em cada tela,
-  // e um texto genérico ("não vale aqui") não ensina nada.
-  function textoIndisponivel() {
-    const t = I18N[state.lang];
-    return state.view === "map"
-      ? t.medida_percapita_indisponivel_mapa
-      : t.medida_percapita_indisponivel;
+  // Telas que OFERECEM o controle de medida. O Mapa nao oferece, e por isso
+  // nada ali pode variar com a medida: a faixa de anos volta ao valor
+  // absoluto enquanto o mapa estiver aberto, porque um numero por habitante
+  // na faixa, sem botao na tela que explique de onde ele vem, nao se
+  // distingue de erro.
+  function medidaDefinidaNaTela(view = state.view) {
+    return view !== "map";
   }
 
   function aplicarMedida() {
@@ -3052,7 +3053,7 @@
       const btn = document.getElementById(id);
       if (!btn) continue;
       btn.disabled = !vale;
-      btn.title = vale ? "" : textoIndisponivel();
+      btn.title = vale ? "" : I18N[state.lang].medida_percapita_indisponivel;
     }
     // O aviso só aparece onde ele vale: somar quilos entre produtos
     // diferentes compara peso, não relevância econômica. Nas telas
@@ -3069,7 +3070,7 @@
       const t = I18N[state.lang];
       let texto = null;
       if (avisoAnoAjustado) texto = avisoAnoAjustado;
-      else if (avisoMedidaCaiu === state.view) texto = textoIndisponivel();
+      else if (avisoMedidaCaiu === state.view) texto = t.medida_percapita_indisponivel;
       else if (state.medida === "pib") texto = t.medida_pib_ressalva;
       else if (state.medida === "kg" && orientacaoCategorica) texto = t.medida_hint_produto;
       hint.classList.toggle("hidden", !texto);
@@ -3105,6 +3106,10 @@
     document.getElementById("trends-panel").classList.toggle("hidden", view !== "trends");
     document.getElementById("explore-panel").classList.toggle("hidden", view !== "explore");
     document.getElementById("map-panel").classList.toggle("hidden", view !== "map");
+    // O grupo de medidas inteiro sai no Mapa. Decisão de desenho: aquela tela
+    // não usa medida nenhuma, e controle visível que não faz nada é pior que
+    // controle ausente.
+    document.getElementById("medida-group").classList.toggle("hidden", !medidaDefinidaNaTela(view));
     document.getElementById("change-group").classList.toggle("hidden", view !== "change");
     document.getElementById("change-orientation-group").classList.toggle("hidden", view !== "change");
     document.getElementById("explore-group").classList.toggle("hidden", view !== "explore");
@@ -3231,7 +3236,7 @@
         hoverMarker.setAttribute("cx", svgX);
         hoverMarker.setAttribute("cy", sparkYFor(d.value));
         hoverMarker.style.opacity = "1";
-        tooltip.innerHTML = "<strong>" + fmtAbbrev(d.value) + "</strong><br>" + year;
+        tooltip.innerHTML = "<strong>" + sparkFormata(d.value) + "</strong><br>" + year;
       } else {
         hoverMarker.style.opacity = "0";
         tooltip.innerHTML = "<strong>" + year + "</strong><br>" + t.label_no_data;
@@ -5627,10 +5632,16 @@
     // O ESCOPO é a região inteira mesmo com um estado filtrado, como já era:
     // esta faixa é o seletor de ano, não um gráfico do recorte. Por isso o
     // denominador também é o da região.
-    const campo = campoMedida();
+    // Numa tela sem o controle de medida (o Mapa) a faixa mostra o valor
+    // absoluto: a medida continua guardada para quando a pessoa sair, mas
+    // nada na tela explicaria um número por habitante ali.
+    const comControle = medidaDefinidaNaTela();
+    const campo = comControle ? campoMedida() : "valor";
+    const relativa = comControle && medidaRelativa();
+    sparkFormata = comControle ? fmtAbbrev : fmtAbbrevValor;
     sparkSeries = regionTotals.map((r) => ({
       year: r.ano,
-      value: medidaRelativa()
+      value: relativa
         ? aplicaDenominador(r[campo], denomDoEscopo(null, null, r.ano))
         : r[campo],
     }));

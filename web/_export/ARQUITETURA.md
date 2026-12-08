@@ -369,7 +369,22 @@ Onde ela vale, depois de ler cada tela em vez de supor:
 |---|---|---|
 | Ranking, Tendências, Explorar, Variação | sim | cada número tem o próprio denominador |
 | Composição | **não** | ela empilha estados, e somar valores já divididos soma razões |
-| Mapa | **não** para as relativas | ele colore pela categoria do produto principal, não por um valor; os dois botões ficam desabilitados, com a explicação dele |
+| Mapa | **não oferece o controle** | ele colore pela categoria do produto principal, não por um valor, e não lê `state.medida` nem para quilo; o grupo inteiro sai da tela |
+
+**Desabilitar e esconder não são a mesma escolha.** Na Composição os quatro
+botões ficam visíveis, dois deles desabilitados, com a razão no aviso e no
+`title`: ali a medida existe como ideia e não se aplica àquele desenho, e um
+botão que some sem explicação faz procurar o que se viu na tela anterior. No
+Mapa o grupo inteiro sai, porque ali a medida não existe nem como ideia — nem
+quilo ele lê. Por um tempo o Mapa desabilitou só as duas relativas, e sobraram
+dois botões habilitados e inertes, que é pior que não ter grupo.
+
+Esconder tem uma consequência que desabilitar não tem: a medida escolhida fica
+**guardada** e volta intacta quando a pessoa sai do Mapa, em vez de cair para
+valor. Cair seria perder a escolha dela sem explicação, já que não há controle
+na tela para dar uma. Em troca, a faixa de anos volta ao valor absoluto
+enquanto o Mapa está aberto: um número por habitante ali, sem botão que
+explique de onde ele vem, não se distingue de erro.
 
 O "% do PIB" passa de 100% em alguns municípios, e isso não é defeito:
 exportação é valor bruto e PIB é valor adicionado. Some a isso que o MDIC
