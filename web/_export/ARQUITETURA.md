@@ -281,7 +281,9 @@ outro. Medida *normalizada* por um denominador externo (per capita, % do PIB,
   deflator.
 - **Domínio de validade.** Algumas só fazem sentido com uma dimensão fixa. % do
   PIB e per capita dividem por um denominador da própria entidade, então valem
-  em qualquer tela. % das exportações mundiais divide pelo mundo *por produto*,
+  em qualquer tela que mostre nível por entidade — mas não nas que empilham
+  (somar razões não quer dizer nada) nem nas que não mostram valor nenhum
+  (ver a tabela adiante). % das exportações mundiais divide pelo mundo *por produto*,
   então só é definido onde o produto está fixo: num ranking de municípios com
   "todos os produtos" não existe denominador. Isso torna o controle assimétrico
   com os outros, o que é aceitável desde que seja decisão consciente.
@@ -306,8 +308,28 @@ alternar entre valor e per capita não reconstrói índice nenhum.
 **O denominador do escopo não é a soma de quem aparece na lista.** Com um
 estado filtrado, o total divide pela população daquele estado inteiro, não pela
 soma dos municípios que exportaram. Município que não exportou continua tendo
-habitante. Em MT, 2015, a diferença é 3.502 contra 3.951 por habitante, e nada
-na tela denunciaria.
+habitante. Em MT, 2015, são 141 municípios da Amazônia Legal contra os 79 que
+exportaram naquele ano: 3.366 por habitante contra 3.952, e nada na tela
+denunciaria.
+
+E "o estado inteiro" não é o estado inteiro **da base do app**. Esta foi a
+versão caríssima do mesmo erro, achada numa revisão depois de a medida já
+estar pronta: a base de COMEX só traz os 450 municípios que exportaram em
+algum ano, e somar a população deles dava um denominador menor que o real.
+No MT são 115 dos 141, e o indicador saía 4% para cima; no MA, 49 dos 181, e
+saía 76% para cima; na região, 22,1 de 26,5 milhões de habitantes em 2015.
+Por isso o `denominadores.json` carrega os agregados **já somados no R** sobre
+a Amazônia Legal inteira (`amazonia_legal == 1`), região e por UF, em vez de
+o navegador somá-los a partir das células. As células continuam cobrindo só
+os 450, que são os únicos que o app ranqueia, e é justamente por isso que
+somar ali reproduziria o erro.
+
+A lição que fica: um denominador errado não quebra nada na tela. A ordem das
+barras continua plausível, só a escala muda, e o rótulo ao lado segue
+afirmando com confiança. O teste que acompanhou a medida na época não pegou
+porque calculava o valor esperado com a mesma restrição que o código tinha —
+teste circular passa sempre. Conferência de denominador tem que sair da base
+de origem, não do caminho que o app usa.
 
 **Ano sem denominador é pulado, não zerado.** Numa série temporal um zero
 desenha uma queda a zero, que é indistinguível de um colapso real. A série
@@ -319,6 +341,15 @@ move o ano para o último que tem dado, com aviso. O PIB do IBGE para em 2023 e
 o app abre em 2025, então sem isso o indicador nasceria vazio. Mas ano escrito
 na URL, ou arrastado no seletor, é escolha de quem está olhando e não se mexe:
 ali a tela explica que não há denominador. Três situações, três comportamentos.
+
+O mesmo vale para o **par de anos da Variação**, e por um motivo mais forte:
+o par padrão é a série inteira de COMEX, 1997 a 2026, e 1997 não tem
+população nem PIB, então a tela nascia com uma frase e nenhuma linha. O par
+anda junto, para 2001 → 2026 e 2002 → 2023.
+
+A frase do "sem denominador" é montada a partir do próprio denominador, e não
+de anos escritos na mão. Ela já citou "2023" para qualquer ano, o que estava
+errado justamente em 1997, onde o motivo é a série começar depois.
 
 **Moeda vem antes de tudo, e a conversão fica visível.** O PIB do IBGE é em
 R$ mil correntes e a exportação em US$ FOB. O `denominadores.json` carrega o
@@ -334,7 +365,7 @@ Onde ela vale, depois de ler cada tela em vez de supor:
 |---|---|---|
 | Ranking, Tendências, Explorar, Variação | sim | cada número tem o próprio denominador |
 | Composição | **não** | ela empilha estados, e somar valores já divididos soma razões |
-| Mapa | inerte | o Mapa é categórico e não lê `state.medida` nem para quilo |
+| Mapa | **não** para as relativas | ele colore pela categoria do produto principal, não por um valor; os dois botões ficam desabilitados, com a explicação dele |
 
 O "% do PIB" passa de 100% em alguns municípios, e isso não é defeito:
 exportação é valor bruto e PIB é valor adicionado. Some a isso que o MDIC
@@ -404,7 +435,7 @@ Na ordem:
 | Ranking (filtrado por categoria) | `municipality_composition_{sec,sh2}.json` | município × produto × ano | SEC inicial, SH2 sob demanda |
 | Ranking (filtrado por SH4) | `product_ranking.json` | produto × município × ano | sob demanda |
 | Ranking (filtrado por país) | `municipality_sh2_pais.json` | município × SH2 × país × ano | sob demanda |
-| medidas relativas: "por habitante" e "% do PIB" (todas as telas menos Composição e Mapa) | `denominadores.json` | município × ano, mais a taxa de câmbio por ano | sob demanda |
+| medidas relativas: "por habitante" e "% do PIB" (todas as telas menos Composição e Mapa) | `denominadores.json` | município × ano para os 450 do app, os agregados já somados sobre a Amazônia Legal inteira (região e por UF), e a taxa de câmbio por ano | sob demanda |
 | Composição | `composition_*.json`, `municipality_composition_*.json` | produto × ano | SEC inicial, SH2 sob demanda |
 | Tendências | `municipality_totals.json` | município × ano | inicial |
 | Variação | `municipality_totals.json` | município × ano | inicial |
@@ -419,7 +450,10 @@ seriam quatro arquivos com a mesma informação, e o número cresceria a cada
 filtro novo.
 
 A sparkline do topo e o total da região saem de `region_totals.json`, que é o
-único arquivo pequeno o bastante para não valer discussão.
+único arquivo pequeno o bastante para não valer discussão. Ela segue a medida
+escolhida, inclusive as relativas, dividindo pelo denominador da região: ela
+desenhava sempre o valor em dólar, e o tooltip formatava esse número com a
+unidade da medida — em quilo, o total em dólares aparecia como toneladas.
 
 Repare na penúltima linha: quatro telas compartilham **um** par de arquivos para
 a orientação Países, porque as quatro querem o mesmo grão. Se cada uma tivesse

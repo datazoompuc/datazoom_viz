@@ -35,6 +35,33 @@ COMO RODAR LOCALMENTE
 
 O argumento é a raiz a servir (`web/` local, `_site/` no CI). O script sobe o
 servidor sozinho: `file://` não serve, o navegador bloqueia a leitura dos JSON.
+
+O QUE UM CASO PODE EXIGIR
+-------------------------
+Além de `nome` e `query`, que todo caso tem:
+
+    clique              um seletor para clicar depois de carregar
+    passos              sequência de ("clique", sel) / ("escolhe", sel, valor)
+    grupo               casos do mesmo grupo não podem ter assinatura igual
+    normaliza_extra     parâmetros que o app legitimamente reescreve
+    nao_no_titulo       texto que NÃO pode aparecer no título
+    aviso_comeca        começo do aviso embaixo dos botões de medida, ou ""
+                        para exigir que não haja aviso
+    linhas_minimo       quantas linhas o Ranking ou a Variação tem que ter
+                        desenhado (o piso de marcas não pega tela vazia ali:
+                        legenda e cabeçalhos já somam nove elementos)
+    linhas_contem       pedaços de texto que têm que aparecer nas linhas,
+                        inclusive na frase de tela vazia
+    spark_subcaminhos   quantos trechos o traço da faixa de anos tem; mais de
+                        um significa buraco, que é o certo onde falta
+                        denominador
+    spark_difere_de     nome de um caso anterior cujo traço TEM que ser
+                        diferente deste; é o que pega medida que não chega
+                        no desenho
+
+Cada uma dessas chaves entrou junto com um achado de revisão, e o jeito de
+saber que ela vale algo é o mesmo: volte o código ao defeito e confirme que o
+caso falha. Caso que não falha com o bug de volta não está testando nada.
 """
 
 import sys
