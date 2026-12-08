@@ -37,9 +37,13 @@ trimestres_do_ano <- function(ano, tentativas = 3) {
       if (codigo == 404) return(integer(0))
       if (codigo == 200) {
         html <- httr::content(resp, as = "text", encoding = "UTF-8")
+        message(ano, ": pagina com ", nchar(html), " caracteres; tipo: ",
+                httr::headers(resp)[["content-type"]])
+        message(ano, ": inicio da pagina: ", substr(gsub("[[:space:]]+", " ", html), 1, 600))
+        message(ano, ": 'PNADC' aparece ", lengths(regmatches(html, gregexpr("PNADC", html))), " vezes")
         achados <- regmatches(
           html,
-          gregexpr(sprintf("PNADC_0[1-4]%d[^\"'<> ]*\\.zip", ano), html)
+          gregexpr(sprintf("PNADC_0[1-4]%d[^\"'<> ]*\\.zip", ano), html, ignore.case = TRUE)
         )[[1]]
         tris <- unique(as.integer(substr(achados, 8, 8)))
         return(sort(tris))

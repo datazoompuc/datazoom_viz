@@ -10,7 +10,7 @@ on:
   # com o ano 2024 quando este arquivo muda na branch pnadc-bases-separadas.
   push:
     branches: [pnadc-bases-separadas]
-    paths: ['.github/workflows/atualiza-pnadc.yml']
+    paths: ['.github/workflows/atualiza-pnadc.yml', 'scripts/pnadc_matriz.R']
   workflow_dispatch:
     inputs:
       anos:
@@ -158,4 +158,3 @@ jobs:
             data/ibge_pnadc_atividades.rds
             data/ibge_pnadc_ocupacoes.rds
             data/ibge_pnadc_taxas_dic.csv
-
