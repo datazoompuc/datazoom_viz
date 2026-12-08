@@ -385,6 +385,15 @@
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"></polyline><polyline points="9 21 3 21 3 15"></polyline><line x1="21" y1="3" x2="14" y2="10"></line><line x1="3" y1="21" x2="10" y2="14"></line></svg>
         <span id="btn-fullscreen-label"></span>
       </button>
+      <!-- Guia de leitura. Abre em aba nova porque embutido o app vive dentro
+           de um iframe: sem isso a página trocaria o app pelo guia dentro do
+           quadro, sem barra de endereço para voltar. Ao contrário dos dois
+           botões acima, este aparece em TODOS os modos. -->
+      <a id="link-guia" class="guia-corner" href="guia.html"
+         target="_blank" rel="noreferrer noopener">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path></svg>
+        <span id="link-guia-label"></span>
+      </a>
     </div>
 
     <div class="plot-title" id="plot-title"></div>

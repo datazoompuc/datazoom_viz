@@ -73,6 +73,54 @@ html, body {
 .lang-toggle-corner svg { display: block; }
 .lang-toggle-corner:hover { background: #f6f2ea; }
 
+/* Mesma pílula dos botões do canto, para o guia não parecer enxerto. Ele
+   aparece em TODOS os modos, inclusive embutido e em tela cheia: é em tela
+   cheia que a página do site some, e é ali que a pessoa fica sozinha com os
+   controles. */
+.guia-corner {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: #fff;
+  border: 1px solid var(--border);
+  color: var(--ink);
+  padding: 7px 14px;
+  border-radius: 999px;
+  box-shadow: 0 2px 10px var(--shadow);
+  font-size: 0.82rem;
+  font-weight: 600;
+  font-family: var(--font-ui);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.guia-corner svg { display: block; }
+.guia-corner:hover { background: #f6f2ea; }
+.guia-corner:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+
+/* O CANTO É UMA LINHA PRÓPRIA ACIMA DO TÍTULO, em todos os modos.
+   
+   Enquanto o canto tinha um item só, ele cabia nos 140px que o título reserva
+   à direita e podia ficar em absoluto. Com o link do guia são dois itens, e o
+   canto vai a 204px sozinho e 231px embutido: medido com os títulos mais
+   longos que o app produz, cinco passavam por baixo dos botões ("Composição
+   das exportações — <município>", "Variação de produtos entre dois anos —
+   <município>", "Tendências por município — <categoria>", e a 760px de
+   largura quase todos). Sem o link, nenhum passava.
+   
+   A saída não é um `padding-right` maior, que quebra de novo no primeiro
+   rótulo mais longo em outro idioma, e sim tirar o canto do absoluto. É a
+   mesma que a #280 já tinha dado para a tela cheia; aqui ela passa a valer
+   sempre, e por isso a regra específica de tela cheia saiu.
+   
+   Custa 40px de altura do gráfico, inclusive no quadro embutido de 600px, que
+   é onde dói mais: 515px de gráfico viram 475px. É o preço de o link aparecer
+   para quem vê o app dentro do site, que é a maioria. A alternativa era
+   escondê-lo ali, e aí ele só existiria para quem clica em tela cheia. */
+.plotcol-cantos {
+  position: static;
+  align-self: flex-end;
+  margin-bottom: 10px;
+}
 /* ---- Sidebar ---- */
 
 /* A rolagem mora na .menucol-conteudo, não aqui.
@@ -602,7 +650,8 @@ html, body {
 
 .plot-title,
 .plot-subtitle {
-  padding-right: 140px;
+  /* Sem reserva à direita: o canto deixou de ser absoluto e virou uma linha
+     acima do título (ver .plotcol-cantos), então não há mais o que desviar. */
   /* A filtered title carries the product's full name and can run to
      several lines. .plotcol is a flex column, so without this these would
      be shrinkable and a long title could be squeezed by the chart below
@@ -1123,19 +1172,10 @@ html, body {
    seletor comecar em :root. */
 :root.embed:fullscreen .lang-toggle-corner { display: inline-flex; }
 
-/* Com os DOIS botoes o canto fica largo demais para o `padding-right: 140px`
-   que o titulo reserva: o texto passava por baixo deles. Em vez de um numero
-   maior, que quebraria de novo com um rotulo mais longo em outro idioma, em
-   tela cheia o canto sai do posicionamento absoluto e vira uma linha propria,
-   alinhada a direita acima do titulo. Altura sobra ali, que e justamente o que
-   nao sobra no modo embutido normal. */
-:root.embed:fullscreen .plotcol-cantos {
-  position: static;
-  align-self: flex-end;
-  margin-bottom: 10px;
-}
-:root.embed:fullscreen .plot-title,
-:root.embed:fullscreen .plot-subtitle { padding-right: 0; }
+/* A regra de canto estático em tela cheia que ficava aqui subiu para
+   .plotcol-cantos e agora vale em todos os modos, porque o link do guia fez o
+   canto passar de um item para dois em qualquer modo, não só em tela cheia.
+   O raciocínio original, da #280, está no comentário de lá. */
 
 /*
    A logo FICA no modo embutido, menor. Ela estava escondida porque a página
