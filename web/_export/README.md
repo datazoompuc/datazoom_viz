@@ -25,7 +25,7 @@ site
 | Criar os dados de um app novo | `GUIA_base_long.md` |
 | Entender por que os dados estão assim | `ARQUITETURA.md` |
 | Começar um app web novo | `SHARED.md` |
-| Saber por que o CI reprovou o app | `smoke_comex.py` |
+| Saber por que o CI reprovou o app | `smoke_web.py` |
 
 Em uma frase: **arquitetura diz por quê, guia diz como, runbook diz o que rodar.**
 
