@@ -3,9 +3,18 @@
 ##  PNADC — Script de geração dos datasets do site Data Zoom Amazônia
 ##  Fonte: PNAD Contínua Trimestral (IBGE) via pacote datazoom.social
 ##
-##  Datasets gerados:
-##    data/ibge_pnadc_taxas.rds          — mercado de trabalho (demográfico)
-##    data/ibge_pnadc_atividades_ocupacoes.rds — CNAE + COD + setor combinados
+##  Datasets gerados (UM script gera as 3 bases, sem base combinada):
+##    data/ibge_pnadc_taxas_base.rds       — taxas do mercado de trabalho (base nova)
+##    data/ibge_pnadc_atividades_base.rds  — atividades CNAE x setor (base nova)
+##    data/ibge_pnadc_ocupacoes_base.rds   — ocupacoes COD x setor (base nova)
+##    data/ibge_pnadc_taxas.rds, _atividades.rds, _ocupacoes.rds — bases largas
+##      antigas, mantidas enquanto os apps Shiny atuais ainda as leem
+##    data/ibge_pnadc_taxas_dic.csv        — dicionario da base larga de taxas
+##
+##  CHAVES (uma linha por chave):
+##    taxas:       nivel x cod_territorio x recorte x categoria_pt x ano x trimestre
+##    atividades:  a mesma chave + setor
+##    ocupacoes:   a mesma chave + setor
 ##
 ##  ── COMO ATUALIZAR ──────────────────────────────────────────────────────────
 ##
@@ -24,11 +33,11 @@
 ##
 ##  2. GERAR DATASET DEMOGRÁFICO — ibge_pnadc_taxas (Seção 2)
 ##     - Execute a "SEÇÃO 2 — DATASET DEMOGRÁFICO"
-##     - Gera: ibge_pnadc_taxas.rds
+##     - Gera: ibge_pnadc_taxas.rds e ibge_pnadc_taxas_base.rds
 ##
 ##  3. GERAR DATASETS CNAE/COD/ATIVIDADES (Seção 3)
 ##     - Execute a "SEÇÃO 3 — DATASETS CNAE / COD / ATIVIDADES"
-##     - Gera: ibge_pnadc_atividades_ocupacoes.rds
+##     - Gera: ibge_pnadc_atividades.rds, ibge_pnadc_ocupacoes.rds e as duas _base.rds
 ##
 ##  OBS:  Execute as seções 2 e 3 de forma independente — elas redefinem
 ##  funções com o mesmo nome (describe_brazil etc.) de forma propositada.
@@ -66,11 +75,299 @@ if (nzchar(Sys.getenv("PNADC_ANO"))) {
                    quarters = tri, raw_data = FALSE, panel = "none")
     }
 } else {
-    load_pnadc(save_to = source_path, 2012:2026, raw_data = FALSE, panel = "none")
+    load_pnadc(save_to = source_path, 2012:as.integer(format(Sys.Date(), "%Y")),
+               raw_data = FALSE, panel = "none")
 }
 
 # Lê a lista de arquivos baixados
 files <- list.files(source_path, pattern = "*.rds", full.names = TRUE)
+
+
+# ── BASES NOVAS (formato dos apps em JavaScript) ─────────────────────────────
+#
+#  Alem das bases largas antigas (ibge_pnadc_taxas.rds, _atividades.rds e
+#  _ocupacoes.rds, que os apps Shiny atuais ainda leem), o script grava as
+#  3 bases novas, com o nome terminado em _base:
+#
+#    ibge_pnadc_taxas_base.rds       chave: nivel x cod_territorio x recorte x categoria_pt x ano x trimestre
+#    ibge_pnadc_atividades_base.rds  chave: a mesma + setor   (recorte "todos" ou "atividade_cnae")
+#    ibge_pnadc_ocupacoes_base.rds   chave: a mesma + setor   (recorte "todos" ou "ocupacao_cod")
+#
+#  Uma linha por chave, rotulos PT/EN dentro da propria base (sem dicionario CSV)
+#  e os indicadores em colunas (37 indicadores; em linhas seriam ~10 milhoes de
+#  linhas so nas atividades). Detalhes em data-raw/README_pnadc_data.md.
+
+indicadores_pnadc <- c(
+    "pia", "ocupado", "desocupado", "formal", "informal", "fora_forca_trab",
+    "forca_trab", "idade_de_trabalhar", "pea", "desempregado", "desalentado",
+    "nem_nem", "empregado_sc", "empregado_cc", "conta_propria",
+    "conta_propria_contrib", "conta_propria_nao_contrib", "empregador",
+    "militar_estatutario", "home_office", "rendimento_habitual_real",
+    "taxa_participacao", "taxa_ocupacao", "taxa_desemprego",
+    "taxa_informalidade", "taxa_desalento", "taxa_nem_nem",
+    "prop_empregado_sc", "prop_empregado_cc", "prop_conta_propria",
+    "prop_conta_propria_contrib", "prop_conta_propria_nao_contrib",
+    "prop_empregador", "prop_militar_estatutario", "prop_home_office",
+    "rendimento_medio", "massa_salarial"
+)
+
+# territorios: nome como aparece em `group` -> nivel, codigo e rotulos PT/EN
+ufs_pnadc <- tibble::tribble(
+    ~sigla, ~cod_uf, ~nome,
+    "RO", "11", "Rondônia", "AC", "12", "Acre", "AM", "13", "Amazonas",
+    "RR", "14", "Roraima", "PA", "15", "Pará", "AP", "16", "Amapá",
+    "TO", "17", "Tocantins", "MA", "21", "Maranhão", "PI", "22", "Piauí",
+    "CE", "23", "Ceará", "RN", "24", "Rio Grande do Norte", "PB", "25", "Paraíba",
+    "PE", "26", "Pernambuco", "AL", "27", "Alagoas", "SE", "28", "Sergipe",
+    "BA", "29", "Bahia", "MG", "31", "Minas Gerais", "ES", "32", "Espírito Santo",
+    "RJ", "33", "Rio de Janeiro", "SP", "35", "São Paulo", "PR", "41", "Paraná",
+    "SC", "42", "Santa Catarina", "RS", "43", "Rio Grande do Sul",
+    "MS", "50", "Mato Grosso do Sul", "MT", "51", "Mato Grosso",
+    "GO", "52", "Goiás", "DF", "53", "Distrito Federal"
+)
+
+territorios_pnadc <- dplyr::bind_rows(
+    tibble::tribble(
+        ~group, ~nivel, ~cod_territorio, ~territorio_pt, ~territorio_en,
+        "Brasil", "brasil", "BR", "Brasil", "Brazil",
+        "Norte", "regiao", "norte", "Norte", "North",
+        "Nordeste", "regiao", "nordeste", "Nordeste", "Northeast",
+        "Centro-Oeste", "regiao", "centro_oeste", "Centro-Oeste", "Center-West",
+        "Sudeste", "regiao", "sudeste", "Sudeste", "Southeast",
+        "Sul", "regiao", "sul", "Sul", "South",
+        "Amazônia Legal", "amazonia_legal", "amazonia_legal",
+        "Amazônia Legal", "Legal Amazon",
+        "Fora da Amazônia Legal", "amazonia_legal", "fora_amazonia_legal",
+        "Fora da Amazônia Legal", "Outside the Legal Amazon"
+    ) %>% dplyr::mutate(cod_uf = NA_character_, amazonia_legal = NA),
+    ufs_pnadc %>%
+        dplyr::transmute(
+            group = sigla, nivel = "uf", cod_territorio = sigla,
+            territorio_pt = nome, territorio_en = nome, cod_uf = cod_uf,
+            amazonia_legal = cod_uf %in% c("11", "12", "13", "14", "15", "16", "17", "21", "51")
+        )
+)
+
+# rotulos em ingles das categorias (composicao demografica, atividades e ocupacoes)
+rotulos_en_pnadc <- tibble::tibble(
+  pt = c(
+    "Todos",
+    "Homem",
+    "Mulher",
+    "Sem instrução",
+    "Administração pública, defesa e seguridade social",
+    "Alimentos, bebidas e fumo",
+    "Artes, cultura, esportes e recreação",
+    "Atividades profissionais, científicas e técnicas",
+    "Automóveis e equipamentos de transporte",
+    "Comércio",
+    "Construção",
+    "Educação",
+    "Eletrônicos, máquinas e equipamentos",
+    "Estadia e turismo",
+    "Madeira, celulose e papel",
+    "Móveis",
+    "Organizações religiosas, sindicais e patronais",
+    "Outros",
+    "Pecuária e criação de animais",
+    "Pesca, caça e aquicultura",
+    "Produtos de metal, minerais não-metálicos e metalurgia",
+    "Químicos, farmacêuticos, borracha e plástico",
+    "Saúde e assistência social",
+    "Segurança e edifícios",
+    "Serviços de alimentação",
+    "Serviços de informação e comunicação",
+    "Serviços domésticos",
+    "Serviços financeiros e de seguros",
+    "Serviços jurídicos",
+    "Serviços pessoais (cabelereiros, lavanderias, etc.)",
+    "Terceirização de mão-de-obra",
+    "Transporte e correio",
+    "Têxtil, vestuário, couro e calçados",
+    "Administradores e especialista em gestão",
+    "Ambulantes",
+    "Apoio administrativo",
+    "Artesões e artes gráficas",
+    "Atendimento direto ao público",
+    "Cientistas e engenheiros",
+    "Coletores de lixo",
+    "Dirigentes e gerentes",
+    "Domésticos",
+    "Escriturários",
+    "Extrativistas florestais",
+    "Montadores e condutores de veículos",
+    "Operários da construção, metalurgia e indústria",
+    "Operários de processamento e instalações",
+    "Pecuaristas e criadores de animais",
+    "Profissionais da saúde",
+    "Profissionais de segurança",
+    "Profissionais do ensino",
+    "Profissionais em alimentação",
+    "Serviços de TI e comunicação",
+    "Serviços e cuidados pessoais",
+    "Serviços financeiros e administrativos",
+    "Trabalhadores no governo",
+    "Técnicos de eletricidade e eletrônica",
+    "Vendedores"
+  ),
+  en = c(
+    "All",
+    "Male",
+    "Female",
+    "No schooling",
+    "Public administration, defense and social security",
+    "Food, beverages and tobacco",
+    "Arts, culture, sports and recreation",
+    "Professional, scientific and technical activities",
+    "Motor vehicles and transport equipment",
+    "Trade",
+    "Construction",
+    "Education",
+    "Electronics, machinery and equipment",
+    "Accommodation and tourism",
+    "Wood, pulp and paper",
+    "Furniture",
+    "Religious, labor and employer organizations",
+    "Others",
+    "Livestock and animal breeding",
+    "Fishing, hunting and aquaculture",
+    "Metal products, non-metallic minerals and metallurgy",
+    "Chemicals, pharmaceuticals, rubber and plastics",
+    "Health and social assistance",
+    "Security and buildings",
+    "Food services",
+    "Information and communication services",
+    "Domestic services",
+    "Financial and insurance services",
+    "Legal services",
+    "Personal services (hairdressers, laundries, etc.)",
+    "Labor outsourcing",
+    "Transport and postal services",
+    "Textiles, clothing, leather and footwear",
+    "Administrators and management specialists",
+    "Street vendors",
+    "Administrative support",
+    "Craftspeople and graphic arts",
+    "Customer service workers",
+    "Scientists and engineers",
+    "Waste collectors",
+    "Directors and managers",
+    "Domestic workers",
+    "Clerks",
+    "Forest extractivists",
+    "Assemblers and vehicle drivers",
+    "Construction, metallurgy and industry workers",
+    "Processing and plant operators",
+    "Livestock farmers and breeders",
+    "Health professionals",
+    "Security professionals",
+    "Teaching professionals",
+    "Food professionals",
+    "IT and communication services",
+    "Personal services and care",
+    "Financial and administrative services",
+    "Government workers",
+    "Electrical and electronics technicians",
+    "Sales workers"
+  )
+)
+stopifnot(length(rotulos_en_pnadc$pt) == length(rotulos_en_pnadc$en))
+
+traduz_categoria_pnadc <- function(x) {
+    en <- rotulos_en_pnadc$en[match(enc2utf8(x), enc2utf8(rotulos_en_pnadc$pt))]
+    # faixas de idade e de estudo seguem um padrao
+    en <- ifelse(grepl("^Entre ", x), gsub("^Entre ([0-9]+) e ([0-9]+) anos$", "\\1 to \\2 years", x), en)
+    en <- ifelse(grepl("^[0-9]+ anos ou mais$", x), gsub("^([0-9]+) anos ou mais$", "\\1 years or older", x), en)
+    en <- ifelse(grepl("^[0-9]+ a [0-9]+ anos de estudo$", x),
+                 gsub("^([0-9]+) a ([0-9]+) anos de estudo$", "\\1 to \\2 years of schooling", x), en)
+    en <- ifelse(grepl("^[0-9]+ ou mais anos de estudo$", x),
+                 gsub("^([0-9]+) ou mais anos de estudo$", "\\1 or more years of schooling", x), en)
+    en
+}
+
+setores_pnadc <- tibble::tribble(
+    ~setor, ~setor_pt, ~setor_en,
+    "todos", "Todos", "All",
+    "formal", "Formal", "Formal",
+    "informal", "Informal", "Informal",
+    "publico", "Público", "Public",
+    "privado", "Privado", "Private"
+)
+
+# Transforma a base larga (uma das 3) na base nova. tipo: "taxas", "atividades" ou "ocupacoes"
+monta_base_pnadc <- function(dat, tipo) {
+    stopifnot(tipo %in% c("taxas", "atividades", "ocupacoes"))
+    dat <- dplyr::ungroup(dat)
+
+    # recorte: que tipo de categoria a linha descreve
+    if (tipo == "taxas") {
+        dat <- dat %>%
+            mutate(recorte = case_when(
+                !is.na(sexo) ~ "sexo",
+                !is.na(faixa_idade) ~ "faixa_idade",
+                !is.na(faixa_educ) ~ "faixa_educ",
+                TRUE ~ "todos"
+            ))
+    } else {
+        extra <- if (tipo == "atividades") "atividade_cnae" else "ocupacao_cod"
+        dat <- dat %>% mutate(recorte = ifelse(id == "All", "todos", extra))
+    }
+
+    dat <- dat %>%
+        rename(ano = Ano, trimestre = Trimestre, categoria_pt = composicao_demografica) %>%
+        mutate(ano = as.integer(ano), trimestre = as.integer(trimestre)) %>%
+        left_join(territorios_pnadc, by = "group") %>%
+        mutate(categoria_en = traduz_categoria_pnadc(categoria_pt))
+
+    chave <- c("nivel", "cod_territorio", "recorte", "categoria_pt", "ano", "trimestre")
+    dimensoes <- c("nivel", "cod_territorio", "territorio_pt", "territorio_en",
+                   "cod_uf", "amazonia_legal", "recorte", "categoria_pt", "categoria_en")
+
+    if (tipo != "taxas") {
+        dat <- dat %>% left_join(setores_pnadc, by = "setor")
+        chave <- c(chave, "setor")
+        dimensoes <- c(dimensoes, "setor", "setor_pt", "setor_en")
+        if (anyNA(dat$setor_pt)) stop("Setor sem rotulo em ", tipo)
+    }
+
+    dat <- dat %>% select(all_of(c(dimensoes, "ano", "trimestre", indicadores_pnadc)))
+
+    # conferencias: nada disso pode passar em silencio
+    if (anyNA(dat$nivel)) {
+        stop("Territorio sem correspondencia na tabela de territorios: ",
+             paste(unique(setdiff(dat$territorio_pt, NA)), collapse = ", "))
+    }
+    if (anyNA(dat$categoria_pt) || anyNA(dat$territorio_pt)) stop("Rotulo PT vazio em ", tipo)
+    if (anyDuplicated(dat[, chave]) > 0) stop("Chave duplicada na base ", tipo)
+    sem_en <- unique(dat$categoria_pt[is.na(dat$categoria_en)])
+    if (length(sem_en) > 0) {
+        message("Aviso: categoria sem traducao para EN (usa o PT): ", paste(sem_en, collapse = "; "))
+        dat$categoria_en <- dplyr::coalesce(dat$categoria_en, dat$categoria_pt)
+    }
+    n_ufs <- dat %>% filter(nivel == "uf") %>% distinct(cod_territorio) %>% nrow()
+    if (n_ufs != 27) stop("Esperava 27 UFs e encontrei ", n_ufs, " em ", tipo)
+    if (any(is.infinite(dat$taxa_desemprego))) stop("Taxa de desemprego infinita em ", tipo)
+
+    dat %>% arrange(across(all_of(chave)))
+}
+
+# Grava a base nova e confere que ela nao perde trimestres da que ja estava salva
+grava_base_pnadc <- function(base, nome, out_dir) {
+    caminho <- file.path(out_dir, paste0("ibge_pnadc_", nome, "_base.rds"))
+    if (file.exists(caminho)) {
+        antiga <- readr::read_rds(caminho) %>% distinct(ano, trimestre)
+        nova <- base %>% distinct(ano, trimestre)
+        perdidos <- dplyr::anti_join(antiga, nova, by = c("ano", "trimestre"))
+        if (nrow(perdidos) > 0) {
+            stop("A base nova perderia trimestres que a salva tinha (ex.: ",
+                 perdidos$ano[1], "-T", perdidos$trimestre[1], "). Nada foi gravado.")
+        }
+    }
+    base <- dplyr::mutate(base, dplyr::across(where(is.character), enc2utf8))
+    readr::write_rds(base, caminho, compress = "gz")
+    message(nome, "_base: ", nrow(base), " linhas, ", dplyr::n_distinct(base$ano), " anos, ",
+            "ate ", max(base$ano), "-T", max(base$trimestre[base$ano == max(base$ano)]))
+}
 
 
 # ── SEÇÃO 2 — DATASET DEMOGRÁFICO ────────────────────────────────────────────
@@ -382,6 +679,9 @@ dat %<>% mutate(across(where(is.character), enc2utf8))
 # saving data file
 
 readr::write_rds(dat, file.path(out_dir, "ibge_pnadc_taxas.rds"), compress = "gz")
+
+# base nova (formato dos apps em JavaScript)
+grava_base_pnadc(monta_base_pnadc(dat, "taxas"), "taxas", out_dir)
 
 ############################
 ## Dictionary -- Trabalho ##
@@ -700,4 +1000,8 @@ dat_ocupacoes <- dat %>%
 
 readr::write_rds(dat_atividades, file.path(out_dir, "ibge_pnadc_atividades.rds"), compress = "gz")
 readr::write_rds(dat_ocupacoes, file.path(out_dir, "ibge_pnadc_ocupacoes.rds"), compress = "gz")
+
+# bases novas (formato dos apps em JavaScript)
+grava_base_pnadc(monta_base_pnadc(dat_atividades, "atividades"), "atividades", out_dir)
+grava_base_pnadc(monta_base_pnadc(dat_ocupacoes, "ocupacoes"), "ocupacoes", out_dir)
 

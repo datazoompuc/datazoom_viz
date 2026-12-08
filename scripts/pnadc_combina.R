@@ -1,7 +1,8 @@
 # scripts/pnadc_combina.R
 #
 # Junta os resultados de todos os anos (um .rds por ano, gerados pelos jobs do
-# workflow "Atualiza PNADC") e grava as 3 bases finais em data/.
+# workflow "Atualiza PNADC") e grava as bases finais em data/
+# (3 bases largas antigas + 3 bases novas "_base").
 #
 # Uso:  Rscript scripts/pnadc_combina.R <pasta_com_os_resultados> <pasta_de_saida>
 # Padrao: resultados  data
@@ -18,7 +19,11 @@ saida <- if (length(args) >= 2) args[2] else "data"
 
 dir.create(saida, recursive = TRUE, showWarnings = FALSE)
 
-bases <- c("ibge_pnadc_taxas", "ibge_pnadc_atividades", "ibge_pnadc_ocupacoes")
+bases <- c("ibge_pnadc_taxas", "ibge_pnadc_atividades", "ibge_pnadc_ocupacoes",
+           "ibge_pnadc_taxas_base", "ibge_pnadc_atividades_base", "ibge_pnadc_ocupacoes_base")
+
+# chave de cada base nova (as bases largas antigas usam group x composicao_demografica)
+chave_base <- c("nivel", "cod_territorio", "recorte", "categoria_pt", "ano", "trimestre")
 
 for (nome in bases) {
   arquivos <- list.files(
@@ -28,14 +33,34 @@ for (nome in bases) {
   )
   if (length(arquivos) == 0) stop("Nenhum arquivo encontrado para ", nome, " em ", raiz)
 
-  dat <- map_dfr(arquivos, readr::read_rds) %>%
-    arrange(Ano, Trimestre)   # arrange() e estavel: a ordem dentro de cada trimestre nao muda
+  dat <- map_dfr(arquivos, readr::read_rds)
+  nova <- grepl("_base$", nome)
+  col_ano <- if (nova) "ano" else "Ano"
+  col_tri <- if (nova) "trimestre" else "Trimestre"
+  dat <- dat %>% arrange(across(all_of(c(col_ano, col_tri))))   # arrange() e estavel
 
-  # checagem: nenhum trimestre pode aparecer em mais de um arquivo
-  n_trim <- dat %>% distinct(Ano, Trimestre) %>% nrow()
+  # conferencias: se algo nao fecha, para sem gravar
+  trim_novo <- dat %>% select(all_of(c(col_ano, col_tri))) %>% distinct()
+  names(trim_novo) <- c("ano", "tri")
+  if (nova) {
+    chave <- if ("setor" %in% names(dat)) c(chave_base, "setor") else chave_base
+    if (anyDuplicated(dat[, chave]) > 0) stop("Chave duplicada em ", nome)
+  }
+  # a base nova nao pode perder trimestres que a salva (em data/) tinha
+  salva <- file.path(saida, paste0(nome, ".rds"))
+  if (file.exists(salva)) {
+    ant <- readr::read_rds(salva) %>% select(all_of(c(col_ano, col_tri))) %>% distinct()
+    names(ant) <- c("ano", "tri")
+    perdidos <- anti_join(ant, trim_novo, by = c("ano", "tri"))
+    if (nrow(perdidos) > 0) {
+      stop(nome, ": a base nova perderia trimestres que a salva tinha (ex.: ",
+           perdidos$ano[1], "-T", perdidos$tri[1], "). Nada foi gravado.")
+    }
+  }
+  n_trim <- nrow(trim_novo)
+  ult <- max(trim_novo$ano)
   message(nome, ": ", length(arquivos), " arquivos, ", n_trim, " trimestres, ",
-          nrow(dat), " linhas, ate ", max(dat$Ano), "-T",
-          max(dat$Trimestre[dat$Ano == max(dat$Ano)]))
+          nrow(dat), " linhas, ate ", ult, "-T", max(trim_novo$tri[trim_novo$ano == ult]))
 
   readr::write_rds(dat, file.path(saida, paste0(nome, ".rds")), compress = "gz")
 }

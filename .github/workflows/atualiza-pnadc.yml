@@ -128,7 +128,7 @@ jobs:
           pattern: pnadc-*
           path: resultados
 
-      - name: Juntar e gravar as 3 bases
+      - name: Juntar e gravar as bases
         run: Rscript scripts/pnadc_combina.R resultados data
 
       - name: Guardar as bases finais (para conferir)
@@ -140,6 +140,9 @@ jobs:
             data/ibge_pnadc_atividades.rds
             data/ibge_pnadc_ocupacoes.rds
             data/ibge_pnadc_taxas_dic.csv
+            data/ibge_pnadc_taxas_base.rds
+            data/ibge_pnadc_atividades_base.rds
+            data/ibge_pnadc_ocupacoes_base.rds
           retention-days: 14
 
       - name: Abrir PR com as bases novas
@@ -158,3 +161,6 @@ jobs:
             data/ibge_pnadc_atividades.rds
             data/ibge_pnadc_ocupacoes.rds
             data/ibge_pnadc_taxas_dic.csv
+            data/ibge_pnadc_taxas_base.rds
+            data/ibge_pnadc_atividades_base.rds
+            data/ibge_pnadc_ocupacoes_base.rds
