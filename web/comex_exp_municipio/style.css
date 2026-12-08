@@ -28,11 +28,18 @@ html, body {
 
 /* Language toggle in the upper-right corner of the content column — same
    convention as the map app, kept separate from the sidebar's controls. */
-.lang-toggle-corner {
+/* O canto é uma linha: o link do guia convive com o botão do modo. */
+.plotcol-cantos {
   position: absolute;
   top: 16px;
   right: 20px;
   z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.lang-toggle-corner {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -49,6 +56,30 @@ html, body {
 }
 .lang-toggle-corner svg { display: block; }
 .lang-toggle-corner:hover { background: #f6f2ea; }
+
+/* Mesma pílula dos botões do canto, para o guia não parecer enxerto. Ele
+   aparece em TODOS os modos, inclusive embutido e em tela cheia: é em tela
+   cheia que a página do site some, e é ali que a pessoa fica sozinha com os
+   controles. */
+.guia-corner {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: #fff;
+  border: 1px solid var(--border);
+  color: var(--ink);
+  padding: 7px 14px;
+  border-radius: 999px;
+  box-shadow: 0 2px 10px var(--shadow);
+  font-size: 0.82rem;
+  font-weight: 600;
+  font-family: var(--font-ui);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.guia-corner svg { display: block; }
+.guia-corner:hover { background: #f6f2ea; }
+.guia-corner:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 
 /* ---- Sidebar ---- */
 
@@ -82,10 +113,6 @@ html, body {
 .fullscreen-corner { display: none; }
 
 .embed .fullscreen-corner {
-  position: absolute;
-  top: 16px;
-  right: 20px;
-  z-index: 20;
   display: inline-flex;
   align-items: center;
   gap: 6px;
