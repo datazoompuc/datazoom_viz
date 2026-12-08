@@ -158,3 +158,4 @@ jobs:
             data/ibge_pnadc_atividades.rds
             data/ibge_pnadc_ocupacoes.rds
             data/ibge_pnadc_taxas_dic.csv
+
