@@ -154,6 +154,12 @@ SONDA_COMEX = """() => {
     // desenho, e contar os subcaminhos permite exigir o buraco onde não há
     // denominador.
     spark: document.getElementById('spark-line').getAttribute('d') || '',
+    // O texto de TODAS as linhas do Ranking e da Variação, não só da
+    // primeira. Número pequeno não aparece no topo de um ranking ordenado
+    // por tamanho, e era justamente nele que o formato errava: por habitante
+    // abaixo de US$ 1 virava "US$ 0", indistinguível de não ter exportado.
+    linhas: [...document.querySelectorAll('#ranking-rows .rank-row, #change-rows .change-row')]
+      .map(e => e.textContent.replace(/\\s+/g, ' ').trim()).join(' | '),
     efetiva: location.search,
   };
 }"""
@@ -378,6 +384,33 @@ def casos_comex():
         "query": "lang=pt&year=2015&view=ranking&medida=pib",
         "spark_subcaminhos": 1,
         "spark_difere_de": "Sparkline/por habitante",
+    })
+
+    # Número pequeno não pode virar zero.
+    #
+    # O Acre tem 4 municípios exportando em 2015, então todos aparecem na
+    # tela e o menor deles é verificável: Senador Guiomard exportou US$ 1.454
+    # com 21.182 habitantes, o que dá US$ 0,069 por habitante e 0,0014% do
+    # PIB. Com `maximumFractionDigits: 0` para tudo, os dois saíam "US$ 0" e
+    # "0,00%" — indistinguível de não ter exportado, que é a distinção que o
+    # resto do app faz questão de manter.
+    casos.append({
+        "nome": "Pequenos/por habitante no AC",
+        "query": "lang=pt&year=2015&view=ranking&medida=percapita&state=AC",
+        "linhas_contem": ["Senador Guiomard - AC", "US$ 0,069", "US$ 10,5", "US$ 497"],
+    })
+    casos.append({
+        "nome": "Pequenos/% do PIB no AC",
+        "query": "lang=pt&year=2015&view=ranking&medida=pib&state=AC",
+        "linhas_contem": ["Senador Guiomard - AC", "0,0014%", "0,2%", "14,6%"],
+    })
+    # O mesmo na Variação, onde o número pequeno é a DIFERENÇA: Parintins foi
+    # de 0,0846% do PIB em 2015 para 0,0773% em 2020, uma queda de 0,0073
+    # ponto percentual que aparecia como "-0,0%".
+    casos.append({
+        "nome": "Pequenos/delta da Variacao em % do PIB",
+        "query": "lang=pt&view=change&medida=pib&yeara=2015&yearb=2020",
+        "linhas_contem": ["Parintins - AM", "-0,0073%"],
     })
 
     # O aviso da queda é de uma vez só: sair da Composição e voltar não o
@@ -671,6 +704,14 @@ def roda_app(pagina, base, app, cfg, falhas):
                                "a medida não chegou nela", url))
                 continue
         sparks[nome] = r.get("spark", "")
+
+        # `linhas_contem`: pedaços de texto que têm que aparecer nas linhas.
+        faltou = [p for p in caso.get("linhas_contem", []) if p not in r.get("linhas", "")]
+        if faltou:
+            falhas.append((f"{app}/{nome}",
+                           "não achei nas linhas da tela: "
+                           + "; ".join(repr(p) for p in faltou), url))
+            continue
 
         problema = cfg["verifica"](r)
         if problema:

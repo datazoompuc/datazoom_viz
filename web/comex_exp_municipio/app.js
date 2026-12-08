@@ -2099,8 +2099,14 @@
   }
 
   function fmtPct(v) {
-    const digits = v < 0.1 && v > 0 ? 2 : 1;
-    return v.toLocaleString(numLocale(), { minimumFractionDigits: digits, maximumFractionDigits: digits }) + "%";
+    const abs = Math.abs(v);
+    // Abaixo de 0,1% duas casas não bastam: 0,0004% do PIB virava "0,00%",
+    // que se lê como zero. As casas acompanham a grandeza, como no fmtNumber.
+    // Acima disso fica uma casa, fixa, para a coluna não dançar.
+    if (abs > 0 && abs < 0.1) {
+      return v.toLocaleString(numLocale(), opcoesDeGrandeza(v)) + "%";
+    }
+    return v.toLocaleString(numLocale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + "%";
   }
 
   // Ratio mode's classification compares two *different* calculations —
@@ -4656,7 +4662,9 @@
       // a mesma coisa e nao sao.
       (r.delta >= 0 ? "+" : "") + fmtNumber(r.delta) +
       (state.medida === "pib" ? " " + I18N[state.lang].unit_pp : "") +
-      (pct !== null ? " (" + (pct >= 0 ? "+" : "") + pct.toFixed(1) + "%)" : "");
+      // toFixed escreve ponto decimal em qualquer idioma, então em português
+      // saía "(+12.3%)" ao lado de números com vírgula. fmtPct segue o idioma.
+      (pct !== null ? " (" + (pct >= 0 ? "+" : "") + fmtPct(pct) + ")" : "");
     tooltip.style.opacity = "1";
     moveChangeTooltip(e);
   }
@@ -5807,15 +5815,32 @@
 
   function fmtNumber(x) {
     if (x === null || x === undefined || Number.isNaN(x)) return "";
-    return Number(x).toLocaleString(numLocale(), { maximumFractionDigits: 0 });
+    return Number(x).toLocaleString(numLocale(), opcoesDeGrandeza(x));
   }
 
-  // Abbreviated US$ value for dense displays (ranking rows, sparkline
-  // tooltip, region total) — full precision is one hover away in the row
-  // tooltip. The separators follow the active language (see numLocale),
-  // but the bi/mi/mil magnitude words stay as they are in both: they label
-  // a bilingual figure the way the source data presents it, rather than
-  // being UI copy to translate.
+  // A precisão que a GRANDEZA do número pede.
+  //
+  // Zero casa é certo para dinheiro em dólar e para quilo, que a base traz
+  // inteiros, e era o que havia aqui para tudo. Mas as medidas relativas
+  // produzem números pequenos de verdade, e aí arredondar para inteiro apaga
+  // o dado: em 2015 Senador Guiomard exportou US$ 1.454 com 21 mil
+  // habitantes, e os US$ 0,069 por habitante apareciam como "US$ 0" —
+  // indistinguível de não ter exportado, que é justamente a distinção que o
+  // resto do app faz questão de manter (ver normalizaDataSource). Portel
+  // chega a US$ 0,000016 por habitante, de US$ 1 exportado em 2018.
+  //
+  // Só o MÁXIMO é fixado, nunca o mínimo, então inteiro continua saindo sem
+  // vírgula: 437 é "437", não "437,00".
+  function opcoesDeGrandeza(x) {
+    const abs = Math.abs(Number(x));
+    if (!(abs > 0) || abs >= 100) return { maximumFractionDigits: 0 };
+    if (abs >= 10) return { maximumFractionDigits: 1 };
+    if (abs >= 1) return { maximumFractionDigits: 2 };
+    // Abaixo de 1 o que importa são os algarismos significativos, e não as
+    // casas: duas casas dariam "0,07" para 0,069 e "0,00" para 0,000016.
+    return { maximumSignificantDigits: 2 };
+  }
+
   function fmtAbbrev(x) {
     if (x === null || x === undefined || Number.isNaN(x)) return "";
     if (state.medida === "kg") return fmtAbbrevKg(x);
