@@ -554,6 +554,41 @@ celulas_mundo <- function(chave) {
 mundo_sec <- celulas_mundo(cap_secao)
 mundo_sh2 <- celulas_mundo(cap_nome)
 
+# SH4 tambem, porque o Ranking ranqueia nesse nivel e ele e o nivel NATIVO do
+# BACI: aqui nao ha agregacao nenhuma, o numero sai como o CEPII publicou.
+#
+# So os SH4 que a Amazonia exporta (1146 dos 1241 do BACI), e so os pares
+# (sh4, ano) que o BACI de fato cobre. O resto fica ausente, e ausente aqui
+# quer dizer "sem denominador", que o app ja sabe mostrar como traco: sao 193
+# pares, 1,1% dos que a Amazonia tem.
+#
+# A chave e o CODIGO, nao o rotulo, por dois motivos: e o que o
+# product_ranking.json usa, e codigo e ASCII, entao a ordenacao dele nao
+# depende do LC_COLLATE como a dos nomes depende.
+sh4_do_app <- sort(unique(base$cod_sh4))
+mundo_sh4_d <- baci %>%
+  filter(ano %in% baci_anos, cod_sh4 %in% sh4_do_app) %>%
+  group_by(cod_sh4, ano) %>%
+  summarise(v = em_dolar(valor_total), .groups = "drop")
+mundo_sh4_codigos <- sort(unique(mundo_sh4_d$cod_sh4))
+mundo_sh4 <- list(
+  codigos = mundo_sh4_codigos,
+  celulas = mundo_sh4_d %>%
+    transmute(cod_idx = match(cod_sh4, mundo_sh4_codigos) - 1L, ano = ano, v = v) %>%
+    arrange(cod_idx, ano) %>%
+    as.matrix() %>%
+    unname()
+)
+if (nrow(mundo_sh4$celulas) == 0) stop("nenhuma celula de SH4 no denominador mundial")
+
+# O SH4 nao soma o total mundial, e nao pode mesmo: ele cobre so os SH4 que a
+# Amazonia exporta. Mas tem que ser MENOR, nunca maior.
+for (a_ in baci_anos) {
+  soma4 <- sum(mundo_sh4$celulas[mundo_sh4$celulas[, 2] == a_, 3])
+  geral <- mundo_all[mundo_all[, 1] == a_, 2]
+  if (soma4 > geral) stop("soma dos SH4 maior que o total mundial em ", a_)
+}
+
 # Aferição: o comercio mundial de mercadorias esta na casa das dezenas de
 # trilhoes de dolares, e a Amazonia Legal fica entre 0,1% e 0,5% dele. Um
 # denominador em mil US$ esquecido daria 1000x, e passaria despercebido numa
@@ -616,7 +651,10 @@ denominadores <- list(
     sec_nomes = mundo_sec$nomes,
     sec = mundo_sec$celulas,
     sh2_nomes = mundo_sh2$nomes,
-    sh2 = mundo_sh2$celulas
+    sh2 = mundo_sh2$celulas,
+    # SH4 pelo CODIGO, que e a chave do product_ranking.json.
+    sh4_codigos = mundo_sh4$codigos,
+    sh4 = mundo_sh4$celulas
   )
 )
 
