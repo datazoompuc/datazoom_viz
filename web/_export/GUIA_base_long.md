@@ -57,7 +57,7 @@ auxiliar que a própria limpeza queria eliminar.
 
 E não dava para contornar pelo pacote: tanto
 `datazoom.amazonia::municipalities$name_muni` quanto `$municipality_mapbiomas`
-vêm **sem acento**, o que deixaria 212 dos 450 municípios escritos errado em
+vêm **sem acento**, o que deixaria 210 dos 450 municípios escritos errado em
 toda tela ("Açailândia" viraria "Acailandia").
 
 Foi resolvido acrescentando a coluna `municipio` à base, que é como deveria
@@ -259,6 +259,16 @@ vazia; a base longa simplesmente não tem a linha. Isso cortou
 Só é seguro porque o app trata ausência como zero (`.get(ano) || 0`) em todo
 caminho. **Confira isso antes de omitir.**
 
+Com medida normalizada isso deixa de ser suficiente, e a diferença custou um
+achado de revisão: passam a existir **três** estados, não dois. Ausente é
+"não exportou", e aí zero está certo. `null` é "não tem denominador neste
+ano", e aí não existe indicador nenhum: tratar como zero inventa um "caiu
+100%" ou um município zerado no meio da série. Ipiranga do Norte e Itanhangá
+exportaram em 2004 e só têm PIB a partir de 2005, quando foram instalados, e
+apareciam na Variação com "2004: 0,0%". Quem omite a linha precisa dizer qual
+dos dois silêncios ela é, e todo consumidor precisa perguntar — um `|| 0`
+distraído apaga a distinção.
+
 **Ano parcial.** Já descrito em 1e. O sintoma é uma queda no último ponto de
 todo gráfico.
 
@@ -312,9 +322,13 @@ resolver(antes) == resolver(depois)   # True = só mudou a ordem, descarte o dif
 ```
 
 Se der `True`, use `git checkout --` nesses arquivos e commite só o que mudou
-de fato. Dá para tornar determinístico (`sort(method = "radix")`, ou
-`LC_COLLATE=C`), mas isso reordena tudo de uma vez, então vale fazer quando não
-houver PR grande em revisão.
+de fato. Dá para tornar determinístico (`stringi::stri_sort(locale = "pt_BR")`, que usa
+o ICU embutido e não depende do sistema; `sort(method = "radix")` e
+`LC_COLLATE=C` também servem, mas jogam nome acentuado para o fim da lista).
+Qualquer um dos três reordena tudo de uma vez, então vale fazer quando não
+houver PR grande em revisão. Em 2026-12-05 esta armadilha mordeu de novo: um
+export reescreveu quatro JSON e 410 linhas da geojson sem nenhuma mudança de
+dado, conferido pelo resolvedor acima.
 
 **Moeda, antes de deflator.** O PIB municipal do IBGE vem em **R$ mil
 correntes** e a exportação do Comex Stat em **US$ FOB**. Para a razão entre os

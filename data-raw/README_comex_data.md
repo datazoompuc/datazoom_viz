@@ -48,6 +48,11 @@ Os nomes de produto vêm do `NCM_SH.csv`, os de país do `PAIS.csv` e os de muni
 - **Sem deflator.** Decisão de out/2026: valor nominal e quantidade (kg). A quantidade serve de base para calcular valor real depois.
 - **Ano parcial.** O ano mais recente pode ter menos de 12 meses (em 2026, só parte do ano). `n_meses` e `ano_parcial` marcam isso. Nas séries, o último ponto cai por esse motivo.
 - **País de destino.** A base não soma sobre países: para obter o total por município e produto, some `valor_fob` e `kg_liquido` agrupando por `ano`, `cod_sh4`, `cod_municipio` e `uf`.
+- **O município é o da SEDE do exportador, não o da produção.** O MDIC atribui a exportação ao domicílio fiscal da empresa exportadora, "independente da UF onde tenham sido produzidas/extraídas as mercadorias exportadas" ([FAQ do MDIC](https://www.gov.br/mdic/pt-br/assuntos/comercio-exterior/estatisticas/perguntas-frequentes-faq)). Município e produção só coincidem quando o exportador é o próprio produtor. O MDIC avisa que isso concentra a estatística em municípios com porto, e na prática também nos de sede de trading.
+
+  Isso vira ruído visível em qualquer indicador que compare a exportação com a economia local. Dividindo pelo PIB municipal, Tupirama (TO) dá 571% em 2023 e 29 municípios passam de 100% (a mediana é 8%). Parte disso é real, porque exportação é valor bruto e PIB é valor adicionado; parte é a sede do exportador.
+- **Os totais por UF não batem com os do módulo "Dados Gerais" do MDIC**, e isso é esperado: lá a atribuição é ao estado PRODUTOR, aqui é à sede do exportador. O próprio MDIC diz que os dois módulos têm metodologias distintas e não devem ser comparados ([FAQ, item 10](https://www.gov.br/mdic/pt-br/assuntos/comercio-exterior/estatisticas/perguntas-frequentes-faq/12-por-que-a)).
+- **Município só existe até SH4.** O MDIC não publica o detalhe municipal abaixo disso, para preservar o sigilo da pessoa jurídica.
 
 ## Arquivos em `data/`
 

@@ -58,9 +58,13 @@
 
       <div class="var_selec_group" id="medida-group">
         <p class="vars" id="label_medida"></p>
+        <!-- Duas colunas, nao tres: com quatro botoes o grid de tres deixa
+             um sozinho na segunda linha. -->
         <div class="view-toggle view-toggle-2" id="medida-toggle">
           <button class="view-btn active" id="medida-valor" data-medida="valor"></button>
           <button class="view-btn" id="medida-kg" data-medida="kg"></button>
+          <button class="view-btn" id="medida-percapita" data-medida="percapita"></button>
+          <button class="view-btn" id="medida-pib" data-medida="pib"></button>
         </div>
         <p class="explore-hint hidden" id="medida-hint"></p>
       </div>
@@ -228,6 +232,26 @@
           </div>
           <label id="label_ranking_scope" for="ranking-scope-select"></label>
           <select id="ranking-scope-select" class="sidebar-field"></select>
+
+          <!-- Terceiro cruzamento da issue #270: ranking de PAISES filtrado
+               por produto e municipio. O municipio vem do escopo acima; o
+               produto vem daqui. So aparece na orientacao Paises, porque nas
+               outras duas quem ja filtra por categoria e o seletor de nivel
+               do proprio grupo. -->
+          <div id="ranking-pais-filtro-group" class="hidden">
+            <div class="spacer"></div>
+            <label id="label_ranking_pais_nivel" for="ranking-pais-nivel-select"></label>
+            <select id="ranking-pais-nivel-select" class="sidebar-field">
+              <option value="all"></option>
+              <option value="sec"></option>
+              <option value="sh2"></option>
+            </select>
+            <div id="ranking-pais-categoria-group" class="hidden">
+              <div class="spacer"></div>
+              <label id="label_ranking_pais_categoria" for="ranking-pais-categoria-select"></label>
+              <select id="ranking-pais-categoria-select" class="sidebar-field"></select>
+            </div>
+          </div>
         </div>
 
         <!-- Segundo filtro, fora dos dois grupos de orientacao de proposito:
