@@ -5179,6 +5179,20 @@
   // is a municipio name, used as its own label) — Tendências'
   // produto-orientation passes its own pair instead, same idiom as
   // buildRankRow/buildChangeRowEl.
+  // O numero do cabecalho do cartao de Tendencias. Sao DOIS buracos com a
+  // mesma resposta, e o segundo estava escapando: o ano sem denominador para
+  // todo mundo (anoSemDenominador) e o ano sem denominador so DESTA entidade,
+  // que chega como null. O `|| 0` de antes transformava esse null num 0,0%
+  // que nao existe, e que o proprio desenho desmentia: a linha do cartao
+  // pula o ano, o cabecalho escrevia zero.
+  //
+  // `undefined` e outra coisa: a entidade nao exportou, e ai zero esta certo.
+  function textoDoCartao(years, ano) {
+    if (anoSemDenominador(ano)) return "—";
+    const v = years.get(ano);
+    return v === null ? "—" : fmtAbbrev(v || 0);
+  }
+
   function buildTrendCard(key, dataSource, labelFor = (k) => k, fullLabelFor = labelFor) {
     const years = dataSource.get(key);
     const series = [];
@@ -5214,7 +5228,7 @@
     const latest = document.createElement("span");
     latest.className = "trend-card-value";
     latest.dataset.role = "value";
-    latest.textContent = anoSemDenominador(state.year) ? "—" : fmtAbbrev(years.get(state.year) || 0);
+    latest.textContent = textoDoCartao(years, state.year);
     header.appendChild(name);
     header.appendChild(latest);
     card.appendChild(header);
@@ -5286,17 +5300,26 @@
       if (!years) continue;
       const valueEl = card.querySelector('[data-role="value"]');
       if (valueEl) {
-        valueEl.textContent = anoSemDenominador(state.year)
-          ? "—" : fmtAbbrev(years.get(state.year) || 0);
+        valueEl.textContent = textoDoCartao(years, state.year);
       }
       const value = years.get(state.year);
       const marker = card.querySelector('[data-role="marker"]');
       if (!marker) continue;
-      if (value === undefined) { marker.setAttribute("opacity", "0"); continue; }
+      // `== null` de proposito, para pegar os dois: undefined (a entidade nao
+      // exportou, e o marcador some como sempre fez) e null (nao ha
+      // denominador para ela neste ano). Com `=== undefined` o null passava,
+      // e yFor(null) o punha na base da escala, num x onde a linha tem vao.
+      if (value == null) { marker.setAttribute("opacity", "0"); continue; }
       // Mesmos anos que buildTrendCard desenhou: em medida relativa a serie
       // pula os anos sem denominador, e um min/max sobre o intervalo inteiro
       // poria o marcador numa altura que nao tem relacao com a linha.
-      const series = anosDaSerie().map((y) => years.get(y) || 0);
+      // Mesmo conjunto que buildTrendCard mediu: ele PULA o null por entidade,
+      // e contar esse null como zero aqui daria uma escala diferente da linha
+      // sobre a qual o marcador se apoia.
+      const series = anosDaSerie()
+        .map((y) => years.get(y))
+        .filter((v) => v !== null)
+        .map((v) => v || 0);
       const minV = Math.min(...series);
       const maxV = Math.max(...series);
       const xFor = (year) => ((year - dictionary.year_inicio) / (dictionary.year_final - dictionary.year_inicio)) * TREND_SPARK_W;

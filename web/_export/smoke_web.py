@@ -58,6 +58,8 @@ Além de `nome` e `query`, que todo caso tem:
     spark_difere_de     nome de um caso anterior cujo traço TEM que ser
                         diferente deste; é o que pega medida que não chega
                         no desenho
+    cartoes_contem      pedaços de texto que têm que aparecer nos cartões de
+                        Tendências, no formato "Nome = valor"
 
 Cada uma dessas chaves entrou junto com um achado de revisão, e o jeito de
 saber que ela vale algo é o mesmo: volte o código ao defeito e confirme que o
@@ -202,6 +204,15 @@ SONDA_COMEX = """() => {
     // e contornavam o defeito sem saber.
     nLinhas: document.querySelectorAll(
       '#ranking-rows .rank-row, #change-rows .change-row').length,
+    // Nome e valor de cada cartão de Tendências. O valor do cabeçalho tinha o
+    // seu próprio buraco: o ano sem denominador só DESTA entidade chega como
+    // null e o `|| 0` escrevia 0,0%. Nada em `marcas`, `ranking` ou `linhas`
+    // olha para dentro de um cartão, e foi por isso que passou.
+    cartoes: [...document.querySelectorAll('#trends-grid .trend-card')].map(c => {
+      const n = c.querySelector('.trend-card-name');
+      const v = c.querySelector('[data-role="value"]');
+      return (n ? n.textContent.trim() : '?') + ' = ' + (v ? v.textContent.trim() : '?');
+    }).join(' | '),
     efetiva: location.search,
   };
 }"""
@@ -455,6 +466,16 @@ def casos_comex():
         "linhas_minimo": 100,
         "aviso_comeca": "A comparação foi para 2002 → 2023",
     })
+    # Ipiranga do Norte - MT foi instalado em 2005: exportou US$ 4,1 mi em
+    # 2004 e o IBGE não tem PIB municipal dele antes de 2005. 2004 tem PIB
+    # para todos os outros, então o buraco é só dele, e o cartão escrevia
+    # "0,0%" num ano em que a própria linha do cartão não tem ponto.
+    casos.append({
+        "nome": "Relativas/cartao sem PIB so daquela entidade",
+        "query": "lang=pt&view=trends&state=MT&medida=pib&year=2004",
+        "cartoes_contem": ["Ipiranga do Norte - MT = —"],
+    })
+
     # A ressalva do % do PIB não estava fixada em lugar nenhum, e é o texto
     # da tela com mais vontade de crescer: ela carrega duas advertências de
     # método que precisam caber numa linha embaixo dos botões.
@@ -821,6 +842,14 @@ def roda_app(pagina, base, app, cfg, falhas):
             continue
 
         # `linhas_minimo`: quantas linhas a tela precisa ter desenhado.
+        # `cartoes_contem`: o cabeçalho de UM cartão de Tendências. O ano que
+        # falta só para aquela entidade tem que dar traço, não zero.
+        faltando_cartao = [p for p in caso.get("cartoes_contem", [])
+                           if p not in r.get("cartoes", "")]
+        if faltando_cartao:
+            falhas.append(f"{nome}: não achei nos cartões: "
+                          + ", ".join(repr(p) for p in faltando_cartao))
+
         if "linhas_minimo" in caso and r.get("nLinhas", 0) < caso["linhas_minimo"]:
             falhas.append((f"{app}/{nome}",
                            f"só {r.get('nLinhas', 0)} linha(s) na tela, esperado ao menos "
