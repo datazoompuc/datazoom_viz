@@ -157,7 +157,8 @@
       unit_pp: "p.p.",
       medida_pib_ressalva: "Exportação é valor bruto e PIB é valor adicionado, então passar de 100% acontece. E o MDIC atribui a exportação à sede do exportador, não ao município onde se produziu.",
       unit_percapita: "US$ por habitante",
-      medida_percapita_indisponivel: "Por habitante não vale na Composição: ela empilha estados, e somar valores já divididos por populações diferentes soma razões, não pessoas.",
+      medida_relativa_indisponivel: "Não dá na Composição: ela empilha os estados até o total da região, e cada estado seria dividido por um número diferente.",
+      medida_relativa_caiu: "A medida voltou para Valor: a Composição empilha os estados até o total da região, e cada estado seria dividido por um número diferente.",
       medida_sem_denominador: "Sem {serie} para {ano}. A série vai de {de} a {ate}{buracos}.",
       denom_buracos: ", sem {anos}",
       denom_serie_percapita: "população do IBGE",
@@ -349,7 +350,8 @@
       unit_pp: "pp",
       medida_pib_ressalva: "Exports are gross value and GDP is value added, so above 100% does happen. And MDIC attributes exports to the exporter's head office, not the municipality where the goods were produced.",
       unit_percapita: "US$ per inhabitant",
-      medida_percapita_indisponivel: "Per capita does not apply in Composition: it stacks states, and adding up values already divided by different populations adds ratios, not people.",
+      medida_relativa_indisponivel: "Not available in Composition: it stacks the states up to the region total, and each state would be divided by a different number.",
+      medida_relativa_caiu: "The measure went back to Value: Composition stacks the states up to the region total, and each state would be divided by a different number.",
       medida_sem_denominador: "No {serie} for {ano}. The series runs from {de} to {ate}{buracos}.",
       denom_buracos: ", except {anos}",
       denom_serie_percapita: "IBGE population",
@@ -3061,7 +3063,7 @@
       const btn = document.getElementById(id);
       if (!btn) continue;
       btn.disabled = !vale;
-      btn.title = vale ? "" : I18N[state.lang].medida_percapita_indisponivel;
+      btn.title = vale ? "" : I18N[state.lang].medida_relativa_indisponivel;
     }
     // O aviso só aparece onde ele vale: somar quilos entre produtos
     // diferentes compara peso, não relevância econômica. Nas telas
@@ -3078,7 +3080,7 @@
       const t = I18N[state.lang];
       let texto = null;
       if (avisoAnoAjustado) texto = avisoAnoAjustado;
-      else if (avisoMedidaCaiu === state.view) texto = t.medida_percapita_indisponivel;
+      else if (avisoMedidaCaiu === state.view) texto = t.medida_relativa_caiu;
       else if (state.medida === "pib") texto = t.medida_pib_ressalva;
       else if (state.medida === "kg" && orientacaoCategorica) texto = t.medida_hint_produto;
       hint.classList.toggle("hidden", !texto);

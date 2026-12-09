@@ -369,18 +369,23 @@ def casos_comex():
         "query": "lang=pt&view=ranking&medida=pib",
     })
 
-    # A Composição não define a medida (ela empilha estados, e somar valores já
-    # divididos por populações diferentes soma razões). O app cai para valor, e
-    # por isso `medida` não volta como foi pedida.
-    casos.append({
-        "nome": "Relativas/Composicao cai para valor",
-        "query": "lang=pt&year=2015&view=composition&medida=percapita",
-        "normaliza_extra": {"medida"},
-        "aviso_comeca": "Por habitante não vale na Composição",
-        # Aqui o grupo FICA na tela, com os dois botões desabilitados e a
-        # explicação ao lado. É o contraste com o Mapa, que esconde o grupo.
-        "medida_visivel": True,
-    })
+    # A Composição não define a medida: ela empilha os estados até o total da
+    # região, e cada estado seria dividido por um número diferente. O app cai
+    # para valor, e por isso `medida` não volta como foi pedida.
+    #
+    # As DUAS medidas relativas caem, então o aviso não pode nomear uma: ele
+    # dizia "Por habitante não vale na Composição" mesmo para quem chegou em
+    # % do PIB. Os dois casos abaixo esperam a mesma frase, e é esse o ponto.
+    for medida_que_cai in ("percapita", "pib"):
+        casos.append({
+            "nome": f"Relativas/Composicao cai para valor ({medida_que_cai})",
+            "query": f"lang=pt&year=2015&view=composition&medida={medida_que_cai}",
+            "normaliza_extra": {"medida"},
+            "aviso_comeca": "A medida voltou para Valor",
+            # Aqui o grupo FICA na tela, com os dois botões desabilitados e a
+            # explicação ao lado. É o contraste com o Mapa, que esconde o grupo.
+            "medida_visivel": True,
+        })
 
     # A linha de aviso é uma só, e por um tempo a Composição a ocupou
     # PERMANENTEMENTE com "por habitante não vale aqui", porque a condição era
@@ -451,18 +456,31 @@ def casos_comex():
         "aviso_comeca": "A comparação foi para 2002 → 2023",
     })
     # Par escrito na URL é escolha de quem abriu o link: não se mexe, e aí a
-    # frase do "sem denominador" tem que explicar o motivo CERTO. Ela dizia
+    # frase do ano que falta tem que explicar o motivo CERTO. Ela dizia
     # "a população do IBGE não tem 2023" para qualquer ano, inclusive para
     # 1997, onde o motivo é a série começar em 2001.
+    #
+    # A frase inteira está fixada aqui de propósito: ela já carregou jargão
+    # ("sem denominador") e elogio do próprio app ("o app não inventa"), e é
+    # o tipo de texto que volta a crescer se ninguém estiver olhando.
     casos.append({
         "nome": "Relativas/par na URL fica, com a frase certa",
         "query": "lang=pt&view=change&medida=percapita&yeara=1997&yearb=2020",
-        "linhas_contem": ["a população do IBGE vai de 2001 a 2026, sem 2023"],
+        "linhas_contem": ["Sem população do IBGE para 1997. A série vai de 2001 a 2026, sem 2023."],
     })
     casos.append({
         "nome": "Relativas/frase do PIB traz a faixa do PIB",
         "query": "lang=pt&view=ranking&medida=pib&year=2024",
-        "linhas_contem": ["o PIB municipal do IBGE vai de 2002 a 2023"],
+        "linhas_contem": ["Sem PIB municipal do IBGE para 2024. A série vai de 2002 a 2023."],
+    })
+    # O ano pedido não se repete na lista de lacunas: em 2023 a frase dizia
+    # "sem população do IBGE para 2023 ... sem 2023".
+    casos.append({
+        "nome": "Relativas/o ano que falta nao se repete",
+        "query": "lang=pt&view=ranking&medida=percapita&year=2023",
+        # A frase fixada termina em "2026.", com o ponto: se a lacuna voltasse
+        # a entrar na lista, viria ", sem 2023" no lugar do ponto e não casaria.
+        "linhas_contem": ["Sem população do IBGE para 2023. A série vai de 2001 a 2026."],
     })
 
     # Categoria de país inválida na URL: o app cura o estado e o <select>, e
