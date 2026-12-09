@@ -523,6 +523,44 @@ def casos_comex():
             "links_resolvem": True,
         })
 
+    # A fatia mundial (#289) divide por PRODUTO, não por lugar, e no ranking
+    # por produto o denominador deixa de ser constante. Isso muda a ordem, e
+    # esta asserção atravessa duas linhas de propósito: sem a reordenação a
+    # segunda linha seria "Minérios de ferro", que é o 2º em valor absoluto e
+    # nem aparece no topo da fatia mundial. Corindo artificial é o 6º em valor
+    # e o 2º em fatia.
+    casos.append({
+        "nome": "Mundial/ranking por produto reordena",
+        "query": "lang=pt&view=ranking&rankorientation=produto"
+                 "&rankprodutolevel=sh4&medida=mundial&year=2023",
+        "linhas_contem": ["1.Soja, mesmo triturada22,3% | 2.Corindo"],
+    })
+    # Entidade que NÃO é produto: o denominador vem do recorte de categoria da
+    # tela, e não do escopo geográfico. Com reino vegetal selecionado, Sorriso
+    # é 0,378% do mundo daquela seção (conferido no .rds), não do mundo todo.
+    casos.append({
+        "nome": "Mundial/o denominador segue a categoria da tela",
+        "query": "lang=pt&view=ranking&medida=mundial&rankagglevel=sec"
+                 "&rankcategory=Produtos+do+reino+vegetal&year=2023",
+        "linhas_contem": ["1.Sorriso - MT0,4%"],
+    })
+    # O BACI para em 2024 e a COMEX vai até 2026.
+    casos.append({
+        "nome": "Mundial/ano que o BACI não alcança",
+        "query": "lang=pt&view=ranking&rankorientation=produto"
+                 "&rankprodutolevel=sh4&medida=mundial&year=2026",
+        "linhas_contem": ["Sem comércio mundial do BACI para 2026. "
+                          "A série vai de 1997 a 2024."],
+    })
+    # Porcentagem não leva prefixo de moeda: a tela mostrava "US$ 22,3" para
+    # 22,3% do mundo, porque quatro formatadores testavam só pelo "pib".
+    casos.append({
+        "nome": "Mundial/porcentagem sem prefixo de moeda",
+        "query": "lang=en&view=ranking&rankorientation=produto"
+                 "&rankprodutolevel=sh4&medida=mundial&year=2023",
+        "linhas_contem": ["1.Soya beans, whether or not broken22.3%"],
+    })
+
     # A ressalva do % do PIB não estava fixada em lugar nenhum, e é o texto
     # da tela com mais vontade de crescer: ela carrega duas advertências de
     # método que precisam caber numa linha embaixo dos botões.
