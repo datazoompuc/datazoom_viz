@@ -182,7 +182,7 @@
       label_map_mode: "VARIÁVEIS:",
       map_mode_forest: "Compatíveis c/ Floresta",
       map_mode_all: "Todos os Produtos",
-      map_mode_ratio: "Compatível c/ Floresta?",
+      map_mode_ratio: "Compatibilidade do principal",
       title_map_forest: "Principal produto compatível com a floresta",
       title_map_all: "Principal produto exportado",
       title_map_ratio: "O produto principal é compatível com a floresta?",
@@ -375,7 +375,7 @@
       label_map_mode: "VARIABLES:",
       map_mode_forest: "Forest Compatible",
       map_mode_all: "All Products",
-      map_mode_ratio: "Forest Compatible?",
+      map_mode_ratio: "Top Export Compatibility",
       title_map_forest: "Main forest-compatible product",
       title_map_all: "Main exported product",
       title_map_ratio: "Is the main export forest-compatible?",
@@ -640,7 +640,10 @@
     trendsOrientation: "municipio", // "municipio" | "produto"
     trendsProdutoLevel: "sec", // "sec" | "sh2" — produto-orientation's taxonomy
     trendsScope: null, // municipio name, or null = state/region aggregate, used when trendsOrientation is "produto"
-    mapMode: "forest" // "forest" | "all" | "ratio" — shares state.year with the rest of the app
+    // "all" e o padrao desde a issue #288: o Mapa abre no recorte neutro, e
+    // a compatibilidade florestal e uma lente que a pessoa escolhe. Antes
+    // abria em "forest", com o primeiro botao apagado e o segundo aceso.
+    mapMode: "all" // "all" | "forest" | "ratio" — shares state.year with the rest of the app
   };
 
   // SEC (22 broad sections) is the default product-category taxonomy, so
@@ -2494,7 +2497,7 @@
     state.exploreProdutoLevel = ["sec", "sh2"].includes(qExploreProdutoLevel) ? qExploreProdutoLevel : "sec";
     state.exploreProdutos = qExploreProdutos ? qExploreProdutos.split("|").filter(Boolean) : [];
     state.exploreScope = qExploreScope && totalsByMunicipio.has(qExploreScope) ? qExploreScope : null;
-    state.mapMode = ["forest", "all", "ratio"].includes(qMapMode) ? qMapMode : "forest";
+    state.mapMode = ["all", "forest", "ratio"].includes(qMapMode) ? qMapMode : "all";
   }
 
   function updateUrl() {
