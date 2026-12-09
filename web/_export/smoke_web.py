@@ -523,6 +523,17 @@ def casos_comex():
             "links_resolvem": True,
         })
 
+    # O Mapa abre em "todos os produtos" desde a issue #288. Antes abria na
+    # compatibilidade florestal, com o primeiro botão apagado e o segundo
+    # aceso. Um padrão é fácil de reverter sem querer num refactor, e nada
+    # mais na fumaça olha para ele: sem parâmetro, o título NÃO pode ser o da
+    # lente florestal.
+    casos.append({
+        "nome": "Mapa/abre em todos os produtos",
+        "query": "lang=pt&view=map&year=2023",
+        "nao_no_titulo": "compatível com a floresta",
+    })
+
     # A ressalva do % do PIB não estava fixada em lugar nenhum, e é o texto
     # da tela com mais vontade de crescer: ela carrega duas advertências de
     # método que precisam caber numa linha embaixo dos botões.
