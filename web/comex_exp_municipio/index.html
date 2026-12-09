@@ -389,20 +389,37 @@
   </div>
 
   <div class="plotcol">
-    <button id="lang-toggle" class="lang-toggle-corner">
-      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="2" y1="12" x2="22" y2="12"></line><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path></svg>
-      <span id="lang-toggle-label"></span>
-    </button>
-    <!-- Tela cheia, no canto que o seletor de idioma ocupa quando o app está
-         sozinho. Embutido esse canto fica livre, então o botão não custa
-         altura nenhuma: a barra lateral já briga por cada pixel.
+    <!-- Os dois botões de canto numa linha flex, em vez de dois absolutos no
+         mesmo ponto. Em tela cheia os dois aparecem ao mesmo tempo (a página
+         de fora some, e com ela o seletor de idioma dela), e dois absolutos
+         com `right: 20px` ficariam um por cima do outro. Ver .plotcol-cantos
+         no style.css. -->
+    <div class="plotcol-cantos">
+      <button id="lang-toggle" class="lang-toggle-corner">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="2" y1="12" x2="22" y2="12"></line><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path></svg>
+        <span id="lang-toggle-label"></span>
+      </button>
+      <!-- Tela cheia, no canto que o seletor de idioma ocupa quando o app está
+           sozinho. Embutido esse canto fica livre, então o botão não custa
+           altura nenhuma: a barra lateral já briga por cada pixel.
 
-         Aberto na própria URL ele não aparece, porque aí o app já ocupa a
-         janela e não haveria o que maximizar. -->
-    <button id="btn-fullscreen" class="fullscreen-corner" type="button">
-      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"></polyline><polyline points="9 21 3 21 3 15"></polyline><line x1="21" y1="3" x2="14" y2="10"></line><line x1="3" y1="21" x2="10" y2="14"></line></svg>
-      <span id="btn-fullscreen-label"></span>
-    </button>
+           Aberto na própria URL ele não aparece, porque aí o app já ocupa a
+           janela e não haveria o que maximizar. -->
+      <button id="btn-fullscreen" class="fullscreen-corner" type="button">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"></polyline><polyline points="9 21 3 21 3 15"></polyline><line x1="21" y1="3" x2="14" y2="10"></line><line x1="3" y1="21" x2="10" y2="14"></line></svg>
+        <span id="btn-fullscreen-label"></span>
+      </button>
+      <!-- Guia de leitura. Abre em aba nova porque embutido o app vive dentro
+           de um iframe: sem isso a página trocaria o app pelo guia dentro do
+           quadro, sem barra de endereço para voltar. Ao contrário dos dois
+           botões acima, este aparece em TODOS os modos. -->
+      <a id="link-guia" class="guia-corner" href="guia.html"
+         target="_blank" rel="noreferrer noopener">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path></svg>
+        <span id="link-guia-label"></span>
+      </a>
+    </div>
+
     <div class="plot-title" id="plot-title"></div>
     <div class="plot-subtitle" id="plot-subtitle"></div>
 

@@ -82,6 +82,8 @@
       label_fonte: "Fonte: ",
         btn_fullscreen: "Tela cheia",
         btn_fullscreen_sair: "Sair da tela cheia",
+      btn_guia: "Como ler",
+      btn_guia_titulo: "Guia de leitura: o caminho de cada tela e o que ela mostra",
       explore_log_index_hint: "Não é possível combinar escala logarítmica com indexação — desmarque uma para usar a outra",
       explore_no_base: "sem exportação em {year}",
       title_composition_muni: "Composição das exportações — {municipio}",
@@ -270,6 +272,10 @@
       label_fonte: "Source: ",
         btn_fullscreen: "Full screen",
         btn_fullscreen_sair: "Exit full screen",
+      btn_guia: "How to read",
+      // O guia existe só em português; dizer isso antes do clique evita a
+      // surpresa de abrir uma aba no idioma errado.
+      btn_guia_titulo: "Reading guide: what each view shows (in Portuguese)",
       explore_log_index_hint: "Log scale can't be combined with indexing — uncheck one to use the other",
       explore_no_base: "no exports in {year}",
       title_composition_muni: "Export composition — {municipio}",
@@ -3413,6 +3419,8 @@
     document.getElementById("map-mode-ratio").textContent = t.map_mode_ratio;
     document.getElementById("map-hint").textContent = t.map_hint;
     document.getElementById("lang-toggle-label").textContent = t.btn_lang;
+    document.getElementById("link-guia-label").textContent = t.btn_guia;
+    document.getElementById("link-guia").title = t.btn_guia_titulo;
     // index.html ships lang="pt-BR"; the toggle swaps the whole UI to
     // English without this ever following, which leaves a screen reader
     // pronouncing English copy with Portuguese phonetics. Set here rather
