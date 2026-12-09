@@ -5825,6 +5825,58 @@
 
   // ---- Sparkline: region-wide total export value per year ----
 
+  // Escopo geografico da tela corrente, espelhando escopoDeProduto().
+  function escopoGeograficoDaTela(view = state.view) {
+    return {
+      ranking: state.rankingScope,
+      trends: state.trendsScope,
+      change: state.changeScope,
+      explore: state.exploreScope,
+      composition: state.compositionScope
+    }[view] || null;
+  }
+
+  // A serie que a faixa de anos desenha.
+  //
+  // Ela mostrava sempre o total da regiao, mesmo com um estado filtrado ou
+  // uma categoria escolhida. Desde a issue #286 ela segue o recorte, como no
+  // CEMPRE: estado, municipio em escopo e categoria de produto.
+  //
+  // NAO segue o filtro de pais. Ele so existe no Ranking e o cruzamento e um
+  // arquivo de 5 MB de carga tardia: fazer o seletor de ano depender dele
+  // poria a faixa esperando um download que a tela nao pediu.
+  //
+  // Quando varias linhas estao selecionadas (cinco municipios no Explorar),
+  // a faixa mostra a SOMA. Ela continua sendo uma curva so, estavel em forma,
+  // e representa "o que esta na tela" sem virar um segundo grafico.
+  function serieDaFaixa(campo, comControle) {
+    const regiao = () => regionTotals.map((r) => ({ year: r.ano, bruto: r[campo] }));
+    // No Mapa a faixa mostra o valor absoluto da regiao (ver renderSparkline),
+    // e as linhas de composicao vem projetadas na medida corrente, que ali nao
+    // e a que a faixa desenha. Entao o Mapa fica no caminho da regiao.
+    if (!comControle) return regiao();
+
+    const scope = escopoGeograficoDaTela();
+    const { nivel, categoria } = escopoDeProduto();
+    if (!scope && !state.uf && categoria == null) return regiao();
+
+    const nivelDasLinhas = categoria != null ? nivel : "sec";
+    // Nivel de carga tardia que ainda nao chegou: a faixa fica na regiao ate
+    // ele chegar, em vez de desenhar um recorte pela metade. Na pratica so
+    // acontece em link direto, porque escolher a categoria na interface ja
+    // teria baixado o nivel.
+    if (isLazyLevel(nivelDasLinhas) && !compositionIndexFor(nivelDasLinhas)) return regiao();
+
+    const porAno = new Map();
+    for (const r of scopeCompositionRows(nivelDasLinhas, scope, state.uf)) {
+      if (categoria != null && r.produto !== categoria) continue;
+      porAno.set(r.ano, (porAno.get(r.ano) || 0) + r.valor);
+    }
+    // Ano sem linha no recorte e zero de verdade: o recorte nao exportou
+    // naquele ano. Nao confundir com ano sem denominador, tratado abaixo.
+    return regionTotals.map((r) => ({ year: r.ano, bruto: porAno.get(r.ano) || 0 }));
+  }
+
   function renderSparkline() {
     // A faixa segue a MEDIDA escolhida, como o resto da tela. Ela vinha
     // sempre de `valor`, e o tooltip formatava esse número com a unidade da
@@ -5833,9 +5885,10 @@
     // curva absoluta, que não é a mesma coisa — a população da região cresceu
     // 39% na série, então por habitante a subida é bem menos íngreme.
     //
-    // O ESCOPO é a região inteira mesmo com um estado filtrado, como já era:
-    // esta faixa é o seletor de ano, não um gráfico do recorte. Por isso o
-    // denominador também é o da região.
+    // O ESCOPO segue o recorte da tela desde a issue #286 (ver serieDaFaixa),
+    // e o denominador segue junto. Antes a faixa era sempre a região inteira,
+    // com o argumento de que ela é o seletor de ano e não um gráfico do
+    // recorte; o Bergallo pediu o comportamento do CEMPRE.
     // Numa tela sem o controle de medida (o Mapa) a faixa mostra o valor
     // absoluto: a medida continua guardada para quando a pessoa sair, mas
     // nada na tela explicaria um número por habitante ali.
@@ -5843,19 +5896,24 @@
     const campo = comControle ? campoMedida() : "valor";
     const relativa = comControle && medidaRelativa();
     sparkFormata = comControle ? fmtAbbrev : fmtAbbrevValor;
-    // O denominador tem que cobrir o MESMO que o numerador. O numerador aqui
-    // e o total da regiao em TODOS os produtos, entao na fatia mundial o
-    // denominador e o comercio mundial inteiro, e nao o mundo da categoria
-    // que a tela tem filtrada: com "reino vegetal" selecionado, denomDoEscopo
-    // devolvia o mundo so daquela secao e a faixa passava a dividir a
-    // exportacao inteira da Amazonia por ele. Numero plausivel e errado, e o
-    // desenho nao denunciava, so mudava de forma.
-    const denomDaFaixa = (ano) => (state.medida === "mundial"
-      ? denomMundial(null, null, ano)
-      : denomDoEscopo(null, null, ano));
-    sparkSeries = regionTotals.map((r) => ({
-      year: r.ano,
-      value: relativa ? aplicaDenominador(r[campo], denomDaFaixa(r.ano)) : r[campo],
+    // O denominador tem que cobrir o MESMO que o numerador, e agora que o
+    // numerador segue o recorte o denominador segue junto: o lugar do escopo
+    // para as medidas de lugar, a categoria para a fatia mundial. Antes de
+    // seguir, a faixa chegou a dividir a exportacao inteira da Amazonia pelo
+    // mundo de uma secao so, porque o numerador era a regiao e o denominador
+    // ja era a categoria. Numero plausivel e errado, e o desenho nao
+    // denunciava, so mudava de forma.
+    const denomDaFaixa = (ano) => {
+      if (!comControle) return null;
+      if (state.medida === "mundial") {
+        const { nivel, categoria } = escopoDeProduto();
+        return denomMundial(nivel, categoria, ano);
+      }
+      return denomDoEscopo(escopoGeograficoDaTela(), state.uf, ano);
+    };
+    sparkSeries = serieDaFaixa(campo, comControle).map((p) => ({
+      year: p.year,
+      value: relativa ? aplicaDenominador(p.bruto, denomDaFaixa(p.year)) : p.bruto,
     }));
     // Ano sem denominador é buraco, não zero (ver normalizaDataSource). Ele
     // sai da escala, sai do traço e o tooltip ali diz que não há dado.

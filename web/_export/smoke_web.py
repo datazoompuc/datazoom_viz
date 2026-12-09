@@ -58,6 +58,9 @@ Além de `nome` e `query`, que todo caso tem:
     spark_difere_de     nome de um caso anterior cujo traço TEM que ser
                         diferente deste; é o que pega medida que não chega
                         no desenho
+    spark_igual_a       o oposto: nome de um caso anterior cujo traço tem
+                        que ser IGUAL. Para onde a faixa NÃO deve seguir o
+                        recorte, como o Mapa
     cartoes_contem      pedaços de texto que têm que aparecer nos cartões de
                         Tendências, no formato "Nome = valor"
     eixo_cabe           True exige que nenhum rótulo do eixo Y saia do
@@ -522,6 +525,32 @@ def casos_comex():
             "query": f"lang={lang_link}&view=ranking&year=2015",
             "links_resolvem": True,
         })
+
+    # A faixa de anos segue o recorte desde a #286. Ela mostrava sempre o
+    # total da região, e `spark_difere_de` é o jeito de exigir que ela mude:
+    # cada um destes tem que ter um traço DIFERENTE do caso sem recorte.
+    casos.append({
+        "nome": "Faixa/regiao sem recorte",
+        "query": "lang=pt&view=ranking&medida=valor&year=2023",
+    })
+    casos.append({
+        "nome": "Faixa/segue o estado",
+        "query": "lang=pt&view=ranking&medida=valor&year=2023&state=MT",
+        "spark_difere_de": "Faixa/regiao sem recorte",
+    })
+    casos.append({
+        "nome": "Faixa/segue a categoria",
+        "query": "lang=pt&view=ranking&medida=valor&year=2023"
+                 "&rankagglevel=sec&rankcategory=Produtos+do+reino+vegetal",
+        "spark_difere_de": "Faixa/regiao sem recorte",
+    })
+    # O Mapa é a exceção: lá a faixa fica na região em valor absoluto, porque
+    # não há controle de medida na tela. Mesmo com um estado filtrado.
+    casos.append({
+        "nome": "Faixa/o Mapa nao segue",
+        "query": "lang=pt&view=map&medida=valor&year=2023&state=MT",
+        "spark_igual_a": "Faixa/regiao sem recorte",
+    })
 
     # A fatia mundial (#289) divide por PRODUTO, não por lugar, e no ranking
     # por produto o denominador deixa de ser constante. Isso muda a ordem, e
@@ -991,6 +1020,20 @@ def roda_app(pagina, base, app, cfg, falhas):
                 falhas.append((f"{app}/{nome}",
                                f"a faixa de anos desenhou o mesmo traço de {outro!r}: "
                                "a medida não chegou nela", url))
+                continue
+
+        # `spark_igual_a`: o oposto. Onde a faixa NAO deve seguir o recorte,
+        # exigir que ela siga é tão importante quanto: sem isto, estender o
+        # recorte ao Mapa passaria despercebido.
+        mesmo = caso.get("spark_igual_a")
+        if mesmo:
+            if mesmo not in sparks:
+                raise ValueError(f"{nome}: spark_igual_a aponta para {mesmo!r}, "
+                                 "que não rodou antes neste app")
+            if sparks[mesmo] != r.get("spark", ""):
+                falhas.append((f"{app}/{nome}",
+                               f"a faixa de anos desenhou traço diferente de {mesmo!r}, "
+                               "e aqui ela não deveria seguir o recorte", url))
                 continue
         sparks[nome] = r.get("spark", "")
 
