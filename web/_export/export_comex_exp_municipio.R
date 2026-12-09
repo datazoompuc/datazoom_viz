@@ -486,6 +486,98 @@ celulas <- function(d) {
     unname()
 }
 
+# ------------------------------------------------------------------ BACI
+# Total exportado NO MUNDO por ano, para a medida "% das exportacoes
+# mundiais". O BACI publica em mil US$ e a COMEX em US$ FOB: a conversao
+# acontece aqui, uma vez so, para o app precisar apenas dividir.
+#
+# A agregacao por capitulo sai de substr(cod_sh4, 1, 2), NUNCA de uma juncao
+# com os SH4 que a Amazonia exporta: o BACI tem 117 posicoes que ela nunca
+# exportou, e ignora-las encolheria o denominador. Foi exatamente esse o erro
+# do denominador de populacao na primeira versao das medidas relativas, e a
+# licao esta no ARQUITETURA.md: denominador errado nao quebra nada na tela.
+baci <- readRDS("data/baci.rds") %>%
+  mutate(cod_sh2 = substr(cod_sh4, 1, 2))
+
+# Capitulo -> secao e capitulo -> nome, tirados da propria base, que e de onde
+# saem os rotulos que o app usa como chave de categoria (o campo `var` de
+# products_sec/sh2.json e o nome em portugues).
+cap_secao <- base %>% distinct(cod_sh2, cat = sec_pt)
+cap_nome  <- base %>% distinct(cod_sh2, cat = sh2_pt)
+if (anyDuplicated(cap_secao$cod_sh2) > 0) stop("um capitulo com mais de uma secao")
+if (anyDuplicated(cap_nome$cod_sh2) > 0) stop("um capitulo com mais de um nome")
+
+sem_mapa <- setdiff(unique(baci$cod_sh2), cap_secao$cod_sh2)
+if (length(sem_mapa) > 0) {
+  stop("capitulo do BACI sem secao na base: ", paste(sem_mapa, collapse = ", "))
+}
+
+# O capitulo 99 ("Transacoes especiais") existe na COMEX e nao no BACI, entao
+# entra no numerador e nao no denominador. O vies e relativo e pequeno: 1,003%
+# no pior ano (2000), mediana 0,364%, no maximo 0,250% na ultima decada, bem
+# abaixo da precisao que a tela mostra. Carregar o valor do capitulo 99 por
+# municipio, por pais e por ano em todos os arquivos so para subtrai-lo
+# custaria muito mais do que o erro que corrige. Quem escolhe a secao
+# "Transacoes especiais" cai no estado de "sem denominador", que ja existe.
+baci_anos <- sort(intersect(unique(baci$ano), unique(base$ano)))
+if (length(baci_anos) == 0) stop("BACI e COMEX sem nenhum ano em comum")
+
+em_dolar <- function(v) round(sum(v) * 1000)
+
+mundo_all <- baci %>%
+  filter(ano %in% baci_anos) %>%
+  group_by(ano) %>%
+  summarise(v = em_dolar(valor_total), .groups = "drop") %>%
+  arrange(ano) %>%
+  as.matrix() %>%
+  unname()
+
+# Indice inteiro, e nao o nome, nas celulas: as.matrix() numa tabela com
+# coluna de texto converte TUDO para texto (ver o comentario de agrega()).
+celulas_mundo <- function(chave) {
+  d <- baci %>%
+    filter(ano %in% baci_anos) %>%
+    left_join(chave, by = "cod_sh2") %>%
+    group_by(cat, ano) %>%
+    summarise(v = em_dolar(valor_total), .groups = "drop")
+  if (anyNA(d$cat)) stop("categoria NA depois da juncao com o mapa de capitulos")
+  nomes <- sort(unique(d$cat))
+  list(
+    nomes = nomes,
+    celulas = d %>%
+      transmute(cat_idx = match(cat, nomes) - 1L, ano = ano, v = v) %>%
+      arrange(cat_idx, ano) %>%
+      as.matrix() %>%
+      unname()
+  )
+}
+mundo_sec <- celulas_mundo(cap_secao)
+mundo_sh2 <- celulas_mundo(cap_nome)
+
+# Aferição: o comercio mundial de mercadorias esta na casa das dezenas de
+# trilhoes de dolares, e a Amazonia Legal fica entre 0,1% e 0,5% dele. Um
+# denominador em mil US$ esquecido daria 1000x, e passaria despercebido numa
+# tela de porcentagem pequena.
+mundo_2015 <- mundo_all[mundo_all[, 1] == 2015, 2]
+if (length(mundo_2015) == 1 && !(mundo_2015 > 1e13 && mundo_2015 < 3e13)) {
+  stop("total mundial de 2015 fora da faixa esperada: ", mundo_2015)
+}
+fatia <- 100 * sum(base$valor[base$ano == 2015]) / mundo_2015
+if (length(mundo_2015) == 1 && !(fatia > 0.05 && fatia < 1)) {
+  stop("fatia mundial da Amazonia em 2015 fora da faixa esperada: ", fatia)
+}
+
+# A soma das secoes e a soma dos capitulos tem que dar o total, nos dois
+# casos: se um capitulo ficar de fora do mapa, o total por categoria fica
+# menor que o geral e a participacao daquela categoria sai inflada.
+for (nome_nivel in c("sec", "sh2")) {
+  cel <- if (nome_nivel == "sec") mundo_sec$celulas else mundo_sh2$celulas
+  por_ano <- tapply(cel[, 3], cel[, 2], sum)
+  geral <- setNames(mundo_all[, 2], mundo_all[, 1])
+  dif <- max(abs(por_ano[names(geral)] - geral))
+  if (dif > 1) stop("soma das categorias (", nome_nivel, ") difere do total mundial em ", dif)
+}
+
 denominadores <- list(
   municipios = denom_municipios,
   # Declarada no arquivo para o app nao ter que lembrar de cor, e para quem
@@ -496,7 +588,8 @@ denominadores <- list(
     # Este texto viaja no JSON e pode aparecer na interface, entao ele diz o
     # que a serie 1 do SGS e de fato: PTAX de venda, cotacao de fechamento.
     # Ver data-raw/README_cambio_data.md.
-    cambio = "R$ por US$, media anual da PTAX de venda (fechamento)"
+    cambio = "R$ por US$, media anual da PTAX de venda (fechamento)",
+    mundo = "US$ correntes (BACI/CEPII, convertido de mil US$ na exportacao)"
   ),
   anos_populacao = sort(unique(den_pop$ano)),
   anos_pib = sort(unique(den_pib$ano)),
@@ -512,7 +605,19 @@ denominadores <- list(
     filter(ano %in% den_pib$ano) %>%
     arrange(ano) %>%
     as.matrix() %>%
-    unname()
+    unname(),
+  # Denominador da fatia mundial. Diferente dos outros dois: eles dividem por
+  # algo do LUGAR (municipio, UF, regiao) e este divide por algo do PRODUTO,
+  # entao a chave e a categoria selecionada, nao o escopo geografico.
+  # [ano, valor] em `all`, [cat_idx, ano, valor] nos dois niveis.
+  mundo = list(
+    anos = baci_anos,
+    all = mundo_all,
+    sec_nomes = mundo_sec$nomes,
+    sec = mundo_sec$celulas,
+    sh2_nomes = mundo_sh2$nomes,
+    sh2 = mundo_sh2$celulas
+  )
 )
 
 write_json(denominadores, file.path(out_dir, "denominadores.json"), auto_unbox = TRUE)
