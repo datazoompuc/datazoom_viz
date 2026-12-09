@@ -60,6 +60,10 @@ Além de `nome` e `query`, que todo caso tem:
                         no desenho
     cartoes_contem      pedaços de texto que têm que aparecer nos cartões de
                         Tendências, no formato "Nome = valor"
+    eixo_cabe           True exige que nenhum rótulo do eixo Y saia do
+                        viewBox; o SVG corta o que passa da borda
+    links_resolvem      True exige que todo link de mesma origem da página
+                        responda 200
 
 Cada uma dessas chaves entrou junto com um achado de revisão, e o jeito de
 saber que ela vale algo é o mesmo: volte o código ao defeito e confirme que o
@@ -68,6 +72,8 @@ caso falha. Caso que não falha com o bug de volta não está testando nada.
 
 import sys
 import re
+import urllib.request
+import urllib.parse
 import json
 import threading
 import functools
@@ -208,6 +214,20 @@ SONDA_COMEX = """() => {
     // seu próprio buraco: o ano sem denominador só DESTA entidade chega como
     // null e o `|| 0` escrevia 0,0%. Nada em `marcas`, `ranking` ou `linhas`
     // olha para dentro de um cartão, e foi por isso que passou.
+    // Rótulo do eixo Y que sai pela esquerda do viewBox. Ele é ancorado à
+    // direita em PAD_L - 8, então `bbox.x < 0` quer dizer que não coube e o
+    // SVG vai cortar. Em português o estouro era de 7 unidades, uma lasca da
+    // primeira letra; em inglês e em quilo, "174.5 thousand t" perdia o
+    // número inteiro e virava "housand t".
+    eixoVaza: [...document.querySelectorAll('text.comp-axis-label')]
+      .filter(t => t.getAttribute('text-anchor') === 'end' && t.getBBox().x < 0)
+      .map(t => t.textContent.trim()).join(' | '),
+    // Links de mesma origem, para o teste conferir que resolvem. O link do
+    // guia público não era testado por nada: um arquivo renomeado dava 404
+    // sem quebrar nenhum caso.
+    links: [...document.querySelectorAll('a[href]')]
+      .map(a => a.getAttribute('href'))
+      .filter(h => h && !/^(https?:|mailto:|#)/.test(h)).join(' | '),
     cartoes: [...document.querySelectorAll('#trends-grid .trend-card')].map(c => {
       const n = c.querySelector('.trend-card-name');
       const v = c.querySelector('[data-role="value"]');
@@ -475,6 +495,33 @@ def casos_comex():
         "query": "lang=pt&view=trends&state=MT&medida=pib&year=2004",
         "cartoes_contem": ["Ipiranga do Norte - MT = —"],
     })
+
+    # Issue #286: o eixo Y da Composição e do Explorar cortava o rótulo. O
+    # relato veio em inglês e em quilo, que é o pior caso ("174.5 thousand t",
+    # 76,6 unidades para 52 de espaço), mas português com valor também
+    # estourava em 7, uma lasca da primeira letra.
+    #
+    # As quatro combinações estão aqui porque só uma delas é visível a olho
+    # nu, e foi por isso que o defeito viveu tanto.
+    for lang_eixo, med_eixo in (("en", "kg"), ("en", "valor"),
+                                ("pt", "kg"), ("pt", "valor")):
+        for view_eixo in ("composition", "explore"):
+            casos.append({
+                "nome": f"Eixo/{view_eixo} cabe ({lang_eixo} {med_eixo})",
+                "query": f"lang={lang_eixo}&view={view_eixo}&medida={med_eixo}"
+                         f"&state=MT&year=1997",
+                "eixo_cabe": True,
+            })
+
+    # O link do guia público não era conferido por nada: renomear o arquivo
+    # daria 404 sem quebrar caso nenhum. Nos dois idiomas, porque o href muda
+    # com o idioma (guia.html / guia.en.html).
+    for lang_link in ("pt", "en"):
+        casos.append({
+            "nome": f"Guia/o link resolve ({lang_link})",
+            "query": f"lang={lang_link}&view=ranking&year=2015",
+            "links_resolvem": True,
+        })
 
     # A ressalva do % do PIB não estava fixada em lugar nenhum, e é o texto
     # da tela com mais vontade de crescer: ela carrega duas advertências de
@@ -841,14 +888,33 @@ def roda_app(pagina, base, app, cfg, falhas):
                            + "; ".join(repr(p) for p in sobrou), url))
             continue
 
+        # `eixo_cabe`: rótulo do eixo Y que não cabe na margem é cortado pelo
+        # SVG, e some em silêncio: o gráfico continua certo, só ilegível.
+        if caso.get("eixo_cabe") and r.get("eixoVaza"):
+            falhas.append((f"{app}/{nome}",
+                           f"rótulo do eixo Y cortado: {r['eixoVaza']}", url))
+
+        # `links_resolvem`: link que dá 404 não quebra nenhuma outra prova.
+        if caso.get("links_resolvem"):
+            for href in [h for h in r.get("links", "").split(" | ") if h]:
+                alvo = urllib.parse.urljoin(url, href)
+                try:
+                    req = urllib.request.Request(alvo, method="HEAD")
+                    codigo = urllib.request.urlopen(req, timeout=10).status
+                except Exception as e:  # noqa: BLE001
+                    codigo = f"erro {e}"
+                if codigo != 200:
+                    falhas.append((f"{app}/{nome}",
+                                   f"link {href!r} respondeu {codigo}", url))
+
         # `linhas_minimo`: quantas linhas a tela precisa ter desenhado.
         # `cartoes_contem`: o cabeçalho de UM cartão de Tendências. O ano que
         # falta só para aquela entidade tem que dar traço, não zero.
         faltando_cartao = [p for p in caso.get("cartoes_contem", [])
                            if p not in r.get("cartoes", "")]
         if faltando_cartao:
-            falhas.append(f"{nome}: não achei nos cartões: "
-                          + ", ".join(repr(p) for p in faltando_cartao))
+            falhas.append((f"{app}/{nome}", "não achei nos cartões: "
+                           + ", ".join(repr(p) for p in faltando_cartao), url))
 
         if "linhas_minimo" in caso and r.get("nLinhas", 0) < caso["linhas_minimo"]:
             falhas.append((f"{app}/{nome}",

@@ -4188,7 +4188,16 @@
   // stacked bands would be unreadable and the dataviz convention here is a
   // 9th-plus series folds into Other rather than generating another hue. ----
 
-  const COMP_PAD_L = 60, COMP_PAD_R = 16, COMP_PAD_T = 12, COMP_PAD_B = 28;
+  // 88, nao 60: o rotulo do eixo Y e ancorado a direita em PAD_L - 8, entao
+  // 60 deixava 52 unidades de viewBox para ele. O maior rotulo que o app
+  // produz e "174.5 thousand t", com 76,6 unidades, e o SVG corta o que passa
+  // da borda. Nao era so o ingles: "US$ 933,9 mi" tem 59,1 e ja perdia uma
+  // lasca do "U" em portugues, pequena o bastante para ninguem notar.
+  //
+  // Margem fixa, e nao calculada do rotulo mais largo: o maximo do eixo muda
+  // quando a pessoa arrasta o ano, entao uma margem dinamica faria a largura
+  // do grafico tremer durante a animacao.
+  const COMP_PAD_L = 88, COMP_PAD_R = 16, COMP_PAD_T = 12, COMP_PAD_B = 28;
   const COMP_VB_W = 1000, COMP_VB_H = 520;
 
   // Espera linhas JÁ PROJETADAS na medida corrente, isto é, com a medida em
@@ -5345,7 +5354,8 @@
   // muni x product x year export; defaults to the top 5 by all-time total
   // rather than an empty picker, so there's always something on screen.
 
-  const EXPLORE_PAD_L = 60, EXPLORE_PAD_R = 16, EXPLORE_PAD_T = 12, EXPLORE_PAD_B = 28;
+  // Mesma margem da Composição, pelo mesmo motivo (ver COMP_PAD_L).
+  const EXPLORE_PAD_L = 88, EXPLORE_PAD_R = 16, EXPLORE_PAD_T = 12, EXPLORE_PAD_B = 28;
   const EXPLORE_VB_W = 1000, EXPLORE_VB_H = 520;
 
   // Returns null when the data source isn't ready (SH2 selected but not
