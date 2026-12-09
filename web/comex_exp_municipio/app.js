@@ -158,12 +158,12 @@
       medida_pib_ressalva: "Exportação é valor bruto e PIB é valor adicionado, então passar de 100% acontece. E o MDIC atribui a exportação à sede do exportador, não ao município onde se produziu.",
       unit_percapita: "US$ por habitante",
       medida_percapita_indisponivel: "Por habitante não vale na Composição: ela empilha estados, e somar valores já divididos por populações diferentes soma razões, não pessoas.",
-      medida_sem_denominador: "Sem denominador para {ano}. O app não inventa: {serie} vai de {de} a {ate}{buracos}.",
+      medida_sem_denominador: "Sem {serie} para {ano}. A série vai de {de} a {ate}{buracos}.",
       denom_buracos: ", sem {anos}",
-      denom_serie_percapita: "a população do IBGE",
-      denom_serie_pib: "o PIB municipal do IBGE",
-      medida_par_ajustado: "A comparação foi para {a} → {b}, que é a faixa com denominador.",
-      medida_ano_ajustado: "O ano foi para {novo}, porque não há denominador em {antigo}.",
+      denom_serie_percapita: "população do IBGE",
+      denom_serie_pib: "PIB municipal do IBGE",
+      medida_par_ajustado: "A comparação foi para {a} → {b}, a faixa que a série cobre.",
+      medida_ano_ajustado: "O ano foi para {novo}, porque {antigo} está fora da série.",
       medida_hint_produto: "Somar quilos de produtos diferentes compara peso, não importância econômica",
       unit_kg: "kg",
       unit_t: "t",
@@ -350,12 +350,12 @@
       medida_pib_ressalva: "Exports are gross value and GDP is value added, so above 100% does happen. And MDIC attributes exports to the exporter's head office, not the municipality where the goods were produced.",
       unit_percapita: "US$ per inhabitant",
       medida_percapita_indisponivel: "Per capita does not apply in Composition: it stacks states, and adding up values already divided by different populations adds ratios, not people.",
-      medida_sem_denominador: "No denominator for {ano}. The app does not invent one: {serie} runs from {de} to {ate}{buracos}.",
-      denom_buracos: ", without {anos}",
-      denom_serie_percapita: "IBGE's population",
-      denom_serie_pib: "IBGE's municipal GDP",
-      medida_par_ajustado: "The comparison moved to {a} → {b}, the range that has a denominator.",
-      medida_ano_ajustado: "Year moved to {novo}: there is no denominator for {antigo}.",
+      medida_sem_denominador: "No {serie} for {ano}. The series runs from {de} to {ate}{buracos}.",
+      denom_buracos: ", except {anos}",
+      denom_serie_percapita: "IBGE population",
+      denom_serie_pib: "IBGE municipal GDP",
+      medida_par_ajustado: "The comparison moved to {a} → {b}, the range the series covers.",
+      medida_ano_ajustado: "Year moved to {novo}, because {antigo} is outside the series.",
       medida_hint_produto: "Adding up kilos across different products compares weight, not economic importance",
       unit_kg: "kg",
       unit_t: "t",
@@ -1170,7 +1170,9 @@
     const de = anos[0];
     const ate = anos[anos.length - 1];
     const buracos = [];
-    for (let y = de + 1; y < ate; y++) if (!d.anos.has(y)) buracos.push(y);
+    // O ano pedido nao entra na lista: "Sem populacao do IBGE para 2023. A
+    // serie vai de 2001 a 2026, sem 2023." repetiria a propria pergunta.
+    for (let y = de + 1; y < ate; y++) if (!d.anos.has(y) && y !== ano) buracos.push(y);
     return t.medida_sem_denominador
       .replace("{ano}", ano)
       .replace("{serie}", t["denom_serie_" + state.medida] || "")
