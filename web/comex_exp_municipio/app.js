@@ -5843,11 +5843,19 @@
     const campo = comControle ? campoMedida() : "valor";
     const relativa = comControle && medidaRelativa();
     sparkFormata = comControle ? fmtAbbrev : fmtAbbrevValor;
+    // O denominador tem que cobrir o MESMO que o numerador. O numerador aqui
+    // e o total da regiao em TODOS os produtos, entao na fatia mundial o
+    // denominador e o comercio mundial inteiro, e nao o mundo da categoria
+    // que a tela tem filtrada: com "reino vegetal" selecionado, denomDoEscopo
+    // devolvia o mundo so daquela secao e a faixa passava a dividir a
+    // exportacao inteira da Amazonia por ele. Numero plausivel e errado, e o
+    // desenho nao denunciava, so mudava de forma.
+    const denomDaFaixa = (ano) => (state.medida === "mundial"
+      ? denomMundial(null, null, ano)
+      : denomDoEscopo(null, null, ano));
     sparkSeries = regionTotals.map((r) => ({
       year: r.ano,
-      value: relativa
-        ? aplicaDenominador(r[campo], denomDoEscopo(null, null, r.ano))
-        : r[campo],
+      value: relativa ? aplicaDenominador(r[campo], denomDaFaixa(r.ano)) : r[campo],
     }));
     // Ano sem denominador é buraco, não zero (ver normalizaDataSource). Ele
     // sai da escala, sai do traço e o tooltip ali diz que não há dado.
