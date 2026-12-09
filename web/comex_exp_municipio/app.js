@@ -375,7 +375,7 @@
       label_map_mode: "VARIABLES:",
       map_mode_forest: "Forest Compatible",
       map_mode_all: "All Products",
-      map_mode_ratio: "#1 Export Compatibility",
+      map_mode_ratio: "Top Export Compatibility",
       title_map_forest: "Main forest-compatible product",
       title_map_all: "Main exported product",
       title_map_ratio: "Is the main export forest-compatible?",
