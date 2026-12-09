@@ -154,10 +154,13 @@
       medida_kg: "Quantidade",
       medida_percapita: "Por habitante",
       medida_pib: "% do PIB",
+      medida_mundial: "% do mundo",
       unit_pib: "% do PIB municipal",
       unit_pp: "p.p.",
       medida_pib_ressalva: "Passar de 100% acontece: exportação é valor bruto, PIB é valor adicionado. E cada exportação conta na sede do exportador, não onde se produziu.",
       unit_percapita: "US$ por habitante",
+      unit_mundial: "% das exportações mundiais",
+      medida_mundial_ressalva: "Fatia da Amazônia Legal nas exportações mundiais do que está selecionado, pelo BACI/CEPII. A exportação conta na sede do exportador, não onde se produziu.",
       medida_relativa_indisponivel: "Não dá na Composição: ela empilha os estados até o total da região, e cada estado seria dividido por um número diferente.",
       medida_relativa_caiu: "A medida voltou para Valor: a Composição empilha os estados até o total da região, e cada estado seria dividido por um número diferente.",
       medida_sem_denominador: "Sem {serie} para {ano}. A série vai de {de} a {ate}{buracos}.",
@@ -165,6 +168,7 @@
       denom_esse_ano: "esse ano",
       denom_serie_percapita: "população do IBGE",
       denom_serie_pib: "PIB municipal do IBGE",
+      denom_serie_mundial: "comércio mundial do BACI",
       medida_par_ajustado: "A comparação foi para {a} → {b}, a faixa que a série cobre.",
       medida_ano_ajustado: "O ano foi para {novo}, porque {antigo} está fora da série.",
       medida_hint_produto: "Somar quilos de produtos diferentes compara peso, não importância econômica",
@@ -347,10 +351,13 @@
       medida_kg: "Quantity",
       medida_percapita: "Per capita",
       medida_pib: "% of GDP",
+      medida_mundial: "% of world",
       unit_pib: "% of municipal GDP",
       unit_pp: "pp",
       medida_pib_ressalva: "Above 100% happens: exports are gross value, GDP is value added. And each export counts at the exporter's head office, not where the goods were made.",
       unit_percapita: "US$ per inhabitant",
+      unit_mundial: "% of world exports",
+      medida_mundial_ressalva: "The Legal Amazon's share of world exports of whatever is selected, from BACI/CEPII. Exports count at the exporter's head office, not where the goods were made.",
       medida_relativa_indisponivel: "Not available in Composition: it stacks the states up to the region total, and each state would be divided by a different number.",
       medida_relativa_caiu: "The measure went back to Value: Composition stacks the states up to the region total, and each state would be divided by a different number.",
       medida_sem_denominador: "No {serie} for {ano}. The series runs from {de} to {ate}{buracos}.",
@@ -358,6 +365,7 @@
       denom_esse_ano: "that year",
       denom_serie_percapita: "IBGE population",
       denom_serie_pib: "IBGE municipal GDP",
+      denom_serie_mundial: "BACI world trade",
       medida_par_ajustado: "The comparison moved to {a} → {b}, the range the series covers.",
       medida_ano_ajustado: "Year moved to {novo}, because {antigo} is outside the series.",
       medida_hint_produto: "Adding up kilos across different products compares weight, not economic importance",
@@ -439,7 +447,7 @@
   // por carga): no máximo reconstrói os índices derivados do que já está em
   // memória, e entre as três que compartilham a projeção em dólar não
   // reconstrói nem isso.
-  const MEDIDAS = ["valor", "kg", "percapita", "pib"];
+  const MEDIDAS = ["valor", "kg", "percapita", "pib", "mundial"];
 
   // "percapita" NAO e projetada na origem, ao contrario de valor e kg, e isso
   // nao e detalhe de implementacao: e o que a mantem correta.
@@ -545,7 +553,16 @@
   // Medida que precisa de um denominador de fora da base. Ver o comentario de
   // MEDIDAS: ela nao passa por projetarMedida nem por posMedida.
   function medidaRelativa() {
-    return state.medida === "percapita" || state.medida === "pib";
+    return state.medida === "percapita" || state.medida === "pib"
+      || state.medida === "mundial";
+  }
+
+  // Medida que a tela escreve como PORCENTAGEM. Nao e a mesma pergunta que
+  // medidaRelativa(): por habitante tambem e relativa e sai em US$, com os
+  // patamares de grandeza. Separar as duas evita a lista de nomes crescendo
+  // em cada formatador.
+  function medidaEmPorcento() {
+    return state.medida === "pib" || state.medida === "mundial";
   }
 
   const state = {
@@ -1088,8 +1105,67 @@
         ...monta(denominadores.pib, denominadores.agregados.pib,
                  denominadores.anos_pib, emDolar),
         porcento: true
+      },
+      // A fatia mundial nao tem `porMuni`, `porUf` nem `regiao`, e e de
+      // proposito: ela nao divide por LUGAR nenhum. `deProduto` existe para
+      // que quem perguntar pelo denominador de um lugar receba null em vez de
+      // estourar numa estrutura que nao esta ali.
+      mundial: { ...montaMundo(denominadores.mundo), porcento: true, deProduto: true }
+    };
+  }
+
+  // Indice da fatia mundial. Tres niveis de categoria mais o total geral.
+  // A chave e NIVEL + categoria + ano, porque o mesmo nome pode existir em
+  // dois niveis e o codigo SH4 "0101" nao e o capitulo "01".
+  function montaMundo(mundo) {
+    const porCategoria = new Map();
+    const carrega = (nivel, nomes, celulas) => {
+      if (!nomes || !celulas) return;
+      for (const [idx, ano, v] of celulas) {
+        if (!(v > 0)) continue;
+        porCategoria.set(nivel + "\u0000" + nomes[idx] + "\u0000" + ano, v);
       }
     };
+    carrega("sec", mundo.sec_nomes, mundo.sec);
+    carrega("sh2", mundo.sh2_nomes, mundo.sh2);
+    carrega("sh4", mundo.sh4_codigos, mundo.sh4);
+    const all = new Map();
+    for (const [ano, v] of mundo.all) if (v > 0) all.set(ano, v);
+    return { porCategoria, all, anos: new Set(mundo.anos) };
+  }
+
+  // O denominador da fatia mundial: o total do MUNDO para a categoria em
+  // questao. `nivel`/`categoria` nulos querem dizer "tudo", e ai o
+  // denominador e o comercio mundial inteiro.
+  function denomMundial(nivel, categoria, ano) {
+    const d = denomAtual();
+    if (!d || !d.deProduto) return null;
+    if (nivel == null || categoria == null) {
+      const v = d.all.get(ano);
+      return v > 0 ? v : null;
+    }
+    const v = d.porCategoria.get(nivel + "\u0000" + categoria + "\u0000" + ano);
+    return v > 0 ? v : null;
+  }
+
+  // O recorte de produto que a tela corrente tem ligado, para a fatia mundial
+  // saber por quanto dividir quando a entidade NAO e um produto (um ranking de
+  // municipios, por exemplo). "all" devolve nulo, que quer dizer o mundo todo.
+  function escopoDeProduto(view = state.view) {
+    const nivel = {
+      ranking: state.rankingAggLevel,
+      trends: state.trendsAggLevel,
+      change: state.changeAggLevel,
+      explore: state.exploreAggLevel
+    }[view];
+    const categoria = {
+      ranking: state.rankingCategory,
+      trends: state.trendsCategory,
+      change: state.changeCategory,
+      explore: state.exploreCategory
+    }[view];
+    if (!nivel || nivel === "all" || categoria == null) return { nivel: null, categoria: null };
+    return { nivel, categoria };
   }
 
   // O denominador da medida corrente, ou null fora de uma medida relativa.
@@ -1100,6 +1176,12 @@
   function denomDe(municipio, ano) {
     const d = denomAtual();
     if (!d) return null;
+    // A entidade e um municipio, mas a fatia mundial nao divide por lugar:
+    // ela usa o recorte de produto que a tela tem ligado.
+    if (d.deProduto) {
+      const { nivel, categoria } = escopoDeProduto();
+      return denomMundial(nivel, categoria, ano);
+    }
     const v = d.porMuni.get(municipio + "\u0000" + ano);
     return v > 0 ? v : null;
   }
@@ -1114,6 +1196,11 @@
   function denomDoEscopo(municipio, uf, ano) {
     const d = denomAtual();
     if (!d) return null;
+    // Idem: escopo geografico nao significa nada para a fatia mundial.
+    if (d.deProduto) {
+      const { nivel, categoria } = escopoDeProduto();
+      return denomMundial(nivel, categoria, ano);
+    }
     if (municipio) return denomDe(municipio, ano);
     if (uf) {
       const v = d.porUf.get(uf + "\u0000" + ano);
@@ -1121,6 +1208,15 @@
     }
     const v = d.regiao.get(ano);
     return v > 0 ? v : null;
+  }
+
+  // O denominador de uma celula cuja ENTIDADE e um produto. As medidas de
+  // lugar dividem pelo escopo geografico, que nao varia com o produto; a
+  // fatia mundial divide pelo mundo DAQUELE produto. A mesma celula, portanto,
+  // olha para lados opostos conforme a medida.
+  function denomDeProdutoOuEscopo(chave, nivel, municipio, uf, ano) {
+    if (state.medida === "mundial") return denomMundial(nivel, chave, ano);
+    return denomDoEscopo(municipio, uf, ano);
   }
 
   // Aplica a razao, ja com o fator de porcentagem quando a medida e uma.
@@ -1599,6 +1695,7 @@
   // porque lá escala log e indexação mudam a unidade de novo.
   function unidadeMedida(t) {
     if (state.medida === "kg") return t.unit_kg;
+    if (state.medida === "mundial") return t.unit_mundial;
     if (state.medida === "percapita") return t.unit_percapita;
     if (state.medida === "pib") return t.unit_pib;
     return t.unit_explore_dollar;
@@ -3064,7 +3161,7 @@
     // Desabilitar, e nao esconder: um botao que some sem explicacao faz a
     // pessoa procurar o que ela viu na tela anterior.
     const vale = medidaRelativaVale(state.view);
-    for (const id of ["medida-percapita", "medida-pib"]) {
+    for (const id of ["medida-percapita", "medida-pib", "medida-mundial"]) {
       const btn = document.getElementById(id);
       if (!btn) continue;
       btn.disabled = !vale;
@@ -3087,6 +3184,7 @@
       if (avisoAnoAjustado) texto = avisoAnoAjustado;
       else if (avisoMedidaCaiu === state.view) texto = t.medida_relativa_caiu;
       else if (state.medida === "pib") texto = t.medida_pib_ressalva;
+      else if (state.medida === "mundial") texto = t.medida_mundial_ressalva;
       else if (state.medida === "kg" && orientacaoCategorica) texto = t.medida_hint_produto;
       hint.classList.toggle("hidden", !texto);
       if (texto) hint.textContent = texto;
@@ -3381,6 +3479,7 @@
     document.getElementById("medida-kg").textContent = t.medida_kg;
     document.getElementById("medida-percapita").textContent = t.medida_percapita;
     document.getElementById("medida-pib").textContent = t.medida_pib;
+    document.getElementById("medida-mundial").textContent = t.medida_mundial;
     aplicarMedida();
     document.getElementById("label_log_scale").textContent = t.label_log_scale;
     document.getElementById("label_index_first").textContent = t.label_index_first;
@@ -3794,7 +3893,9 @@
 
     const scopeRows = scopeCompositionRows(level, state.rankingScope, state.uf);
     const rows = scopeRows.filter((r) => r.ano === state.year).sort((a, b) => b.valor - a.valor);
-    renderRankingProdutoRows(t, rows, (r) => categoryShortLabelFor(level, r.produto), (r) => categoryLabelFor(level, r.produto));
+    renderRankingProdutoRows(t, rows, (r) => categoryShortLabelFor(level, r.produto),
+                             (r) => categoryLabelFor(level, r.produto), false,
+                             (r) => ({ nivel: level, categoria: r.produto }));
   }
 
   function renderRankingProdutosSh4(t) {
@@ -3808,7 +3909,9 @@
     const rows = sh4ScopeRows(state.uf, state.rankingScope)
       .filter((r) => r.ano === state.year)
       .sort((a, b) => b.valor - a.valor);
-    renderRankingProdutoRows(t, rows, (r) => rankingProductShortLabel(r.code), (r) => rankingProductLabel(r.code));
+    renderRankingProdutoRows(t, rows, (r) => rankingProductShortLabel(r.code),
+                             (r) => rankingProductLabel(r.code), false,
+                             (r) => ({ nivel: "sh4", categoria: r.code }));
   }
 
   // No region-wide or per-state SH4 total is shipped (product_ranking.json
@@ -4083,16 +4186,40 @@
   // dela mesmo sem escopo nenhum: o total da região é de todos os países, e
   // mostrá-lo ao lado de um ranking filtrado por um só seria dizer que as
   // linhas somam muito menos do que o total que está escrito ali.
-  function renderRankingProdutoRows(t, rows, shortLabelFor, fullLabelFor, totalDasLinhas = false) {
+  //
+  // `chaveMundial` devolve o nivel e a categoria que a PROPRIA linha
+  // representa, e so existe quando as linhas sao produtos. Com ele, a fatia
+  // mundial divide cada linha pelo mundo DAQUELE produto; sem ele (linhas que
+  // sao paises), cai no recorte de produto da tela, como as outras medidas.
+  function renderRankingProdutoRows(t, rows, shortLabelFor, fullLabelFor,
+                                    totalDasLinhas = false, chaveMundial = null) {
     if (!denominadorPronto(RANKING_IDS.rows, mostrarRankingSemDenominador)) return;
     if (!rows.length) { mostrarRankingVazio(); return; }
 
-    // Aqui as linhas sao categorias ou paises de UM escopo, entao o
-    // denominador e o MESMO para todas: a populacao do escopo. Por ser
-    // constante ele nao muda a ordem, e nao ha o que reordenar, ao contrario
-    // do ranking de municipios.
     const numerador = rows;
-    if (medidaRelativa()) {
+    if (medidaRelativa() && state.medida === "mundial" && chaveMundial) {
+      // UM denominador por linha, e nao um so para todas: o mundo de cada
+      // produto e diferente. Isso MUDA A ORDEM, entao reordenar aqui nao e
+      // opcional, pelo mesmo motivo que o ranking de municipios reordena em
+      // per capita (ver o comentario de rankingMunicipioRows): o maior
+      // exportador raramente e o que tem a maior fatia mundial. Soja move
+      // US$ 21 bi e vale 22% do mundo; um produto de nicho move US$ 2 mi e
+      // pode valer mais.
+      rows = rows
+        .map((r) => {
+          const { nivel, categoria } = chaveMundial(r);
+          const den = denomMundial(nivel, categoria, state.year);
+          return den ? { ...r, valor: aplicaDenominador(r.valor, den) } : null;
+        })
+        // Linha sem denominador sai da lista em vez de virar zero. Sao os SH4
+        // que o BACI nao cobre: 1,1% dos pares que a Amazonia tem.
+        .filter((r) => r !== null);
+      if (!rows.length) { mostrarRankingSemDenominador(); return; }
+      rows.sort((a, b) => b.valor - a.valor);
+    } else if (medidaRelativa()) {
+      // Linhas que nao sao produtos (paises), ou medida de lugar: o
+      // denominador e o MESMO para todas, entao ele nao muda a ordem e nao ha
+      // o que reordenar.
       const den = denomDoEscopo(state.rankingScope, state.uf, state.year);
       if (!den) { mostrarRankingSemDenominador(); return; }
       rows = rows.map((r) => ({ ...r, valor: aplicaDenominador(r.valor, den) }));
@@ -4761,17 +4888,36 @@
     // Mas ele MUDA entre os dois anos, e e justamente essa mudanca que faz a
     // variacao per capita diferir da absoluta: um municipio pode exportar mais
     // e exportar menos por habitante.
-    const denA = medidaRelativa() ? denomDoEscopo(scope, uf, yearA) : null;
-    const denB = medidaRelativa() ? denomDoEscopo(scope, uf, yearB) : null;
-    if (medidaRelativa() && (!denA || !denB)) return [];
+    //
+    // Na fatia mundial isso deixa de valer: cada produto tem o SEU
+    // denominador, o mundo daquele produto, e a conta passa a ser por linha.
+    // Dividir linha a linha continua certo porque o denominador e constante
+    // DENTRO de cada produto, entao somar razoes de mesmo denominador e a
+    // razao da soma.
+    const porProduto = medidaRelativa() && state.medida === "mundial";
+    const denA = medidaRelativa() && !porProduto ? denomDoEscopo(scope, uf, yearA) : null;
+    const denB = medidaRelativa() && !porProduto ? denomDoEscopo(scope, uf, yearB) : null;
+    if (medidaRelativa() && !porProduto && (!denA || !denB)) return [];
     const byProduto = new Map(); // produto -> {valueA, valueB}
+    // Produto sem denominador em UM dos dois anos sai inteiro: meia variacao
+    // nao e variacao, e completar com zero inventaria uma queda ou uma alta.
+    const semDenominador = new Set();
     for (const r of scopeRows) {
       if (r.ano !== yearA && r.ano !== yearB) continue;
       if (!byProduto.has(r.produto)) byProduto.set(r.produto, { valueA: 0, valueB: 0 });
       const entry = byProduto.get(r.produto);
-      if (r.ano === yearA) entry.valueA += medidaRelativa() ? aplicaDenominador(r.valor, denA) : r.valor;
-      else entry.valueB += medidaRelativa() ? aplicaDenominador(r.valor, denB) : r.valor;
+      let v = r.valor;
+      if (medidaRelativa()) {
+        const den = porProduto
+          ? denomMundial(level, r.produto, r.ano)
+          : (r.ano === yearA ? denA : denB);
+        if (!den) { semDenominador.add(r.produto); continue; }
+        v = aplicaDenominador(r.valor, den);
+      }
+      if (r.ano === yearA) entry.valueA += v;
+      else entry.valueB += v;
     }
+    for (const produto of semDenominador) byProduto.delete(produto);
     const rows = Array.from(byProduto.entries()).map(([produto, { valueA, valueB }]) => ({ produto, valueA, valueB, delta: valueB - valueA }));
     rows.sort((a, b) => b.delta - a.delta);
     return rows;
@@ -4850,7 +4996,7 @@
       // variacao relativa, tambem em %. Sem o "p.p." os dois numeros parecem
       // a mesma coisa e nao sao.
       (r.delta >= 0 ? "+" : "") + fmtNumber(r.delta) +
-      (state.medida === "pib" ? " " + I18N[state.lang].unit_pp : "") +
+      (medidaEmPorcento() ? " " + I18N[state.lang].unit_pp : "") +
       // toFixed escreve ponto decimal em qualquer idioma, então em português
       // saía "(+12.3%)" ao lado de números com vírgula. fmtPct segue o idioma.
       (pct !== null ? " (" + (pct >= 0 ? "+" : "") + fmtPct(pct) + ")" : "");
@@ -5300,7 +5446,9 @@
   function trendsFonteNaMedida() {
     return state.trendsOrientation !== "municipio"
       ? normalizaDataSource(trendsProdutoDataSource(),
-                            (_chave, ano) => denomDoEscopo(state.trendsScope, state.uf, ano))
+                            (chave, ano) => denomDeProdutoOuEscopo(
+                              chave, state.trendsProdutoLevel,
+                              state.trendsScope, state.uf, ano))
       : normalizaDataSource(trendsDataSource(), (municipio, ano) => denomDe(municipio, ano));
   }
 
@@ -5415,7 +5563,8 @@
     if (isLazyLevel(level) && !compositionIndexFor(level)) return null;
     const dataSource = normalizaDataSource(
       categoryRowsToProdutoMap(scopeCompositionRows(level, state.exploreScope, state.uf)),
-      (_chave, ano) => denomDoEscopo(state.exploreScope, state.uf, ano));
+      (chave, ano) => denomDeProdutoOuEscopo(
+        chave, level, state.exploreScope, state.uf, ano));
 
     const years = anosDaSerie();
 
@@ -6067,9 +6216,9 @@
   function fmtAbbrev(x) {
     if (x === null || x === undefined || Number.isNaN(x)) return "";
     if (state.medida === "kg") return fmtAbbrevKg(x);
-    // % do PIB e porcentagem, nao dinheiro: sem o prefixo US$, e sem os
-    // patamares bi/mi/mil, que nao fazem sentido numa razao.
-    if (state.medida === "pib") return fmtPct(x);
+    // Porcentagem nao e dinheiro: sem o prefixo US$, e sem os patamares
+    // bi/mi/mil, que nao fazem sentido numa razao.
+    if (medidaEmPorcento()) return fmtPct(x);
     return fmtAbbrevValor(x);
   }
 
@@ -6101,7 +6250,7 @@
     if (state.medida === "kg") return fmtNumber(x) + " " + t.unit_kg;
     // Porcentagem nao leva prefixo de moeda. Antes este ramo caia no "US$ " e
     // o tooltip mostrava "US$ 232" para 232% do PIB.
-    if (state.medida === "pib") return fmtPct(x);
+    if (medidaEmPorcento()) return fmtPct(x);
     // E per capita diz de que unidade se trata, que e o ponto de um tooltip
     // com o numero cheio.
     if (state.medida === "percapita") return fmtNumber(x) + " " + t.unit_percapita;
