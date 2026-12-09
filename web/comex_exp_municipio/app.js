@@ -155,12 +155,13 @@
       medida_pib: "% do PIB",
       unit_pib: "% do PIB municipal",
       unit_pp: "p.p.",
-      medida_pib_ressalva: "Exportação é valor bruto e PIB é valor adicionado, então passar de 100% acontece. E o MDIC atribui a exportação à sede do exportador, não ao município onde se produziu.",
+      medida_pib_ressalva: "Passar de 100% acontece: exportação é valor bruto, PIB é valor adicionado. E cada exportação conta na sede do exportador, não onde se produziu.",
       unit_percapita: "US$ por habitante",
       medida_relativa_indisponivel: "Não dá na Composição: ela empilha os estados até o total da região, e cada estado seria dividido por um número diferente.",
       medida_relativa_caiu: "A medida voltou para Valor: a Composição empilha os estados até o total da região, e cada estado seria dividido por um número diferente.",
       medida_sem_denominador: "Sem {serie} para {ano}. A série vai de {de} a {ate}{buracos}.",
       denom_buracos: ", sem {anos}",
+      denom_esse_ano: "esse ano",
       denom_serie_percapita: "população do IBGE",
       denom_serie_pib: "PIB municipal do IBGE",
       medida_par_ajustado: "A comparação foi para {a} → {b}, a faixa que a série cobre.",
@@ -348,12 +349,13 @@
       medida_pib: "% of GDP",
       unit_pib: "% of municipal GDP",
       unit_pp: "pp",
-      medida_pib_ressalva: "Exports are gross value and GDP is value added, so above 100% does happen. And MDIC attributes exports to the exporter's head office, not the municipality where the goods were produced.",
+      medida_pib_ressalva: "Above 100% happens: exports are gross value, GDP is value added. And each export counts at the exporter's head office, not where the goods were made.",
       unit_percapita: "US$ per inhabitant",
       medida_relativa_indisponivel: "Not available in Composition: it stacks the states up to the region total, and each state would be divided by a different number.",
       medida_relativa_caiu: "The measure went back to Value: Composition stacks the states up to the region total, and each state would be divided by a different number.",
       medida_sem_denominador: "No {serie} for {ano}. The series runs from {de} to {ate}{buracos}.",
       denom_buracos: ", except {anos}",
+      denom_esse_ano: "that year",
       denom_serie_percapita: "IBGE population",
       denom_serie_pib: "IBGE municipal GDP",
       medida_par_ajustado: "The comparison moved to {a} → {b}, the range the series covers.",
@@ -1172,16 +1174,19 @@
     const de = anos[0];
     const ate = anos[anos.length - 1];
     const buracos = [];
-    // O ano pedido nao entra na lista: "Sem populacao do IBGE para 2023. A
-    // serie vai de 2001 a 2026, sem 2023." repetiria a propria pergunta.
-    for (let y = de + 1; y < ate; y++) if (!d.anos.has(y) && y !== ano) buracos.push(y);
+    for (let y = de + 1; y < ate; y++) if (!d.anos.has(y)) buracos.push(y);
+    // A lacuna que E o ano pedido vira "esse ano". Repetir o numero ("para
+    // 2023 ... sem 2023") soa bobo, mas omitir a lacuna e pior: a frase
+    // passaria a afirmar uma faixa que contem o ano que ela acabou de
+    // recusar. Nomear sem repetir resolve os dois.
+    const lacunas = buracos.map((y) => (y === ano ? t.denom_esse_ano : String(y)));
     return t.medida_sem_denominador
       .replace("{ano}", ano)
       .replace("{serie}", t["denom_serie_" + state.medida] || "")
       .replace("{de}", de)
       .replace("{ate}", ate)
-      .replace("{buracos}", buracos.length
-        ? t.denom_buracos.replace("{anos}", buracos.join(", "))
+      .replace("{buracos}", lacunas.length
+        ? t.denom_buracos.replace("{anos}", lacunas.join(", "))
         : "");
   }
 

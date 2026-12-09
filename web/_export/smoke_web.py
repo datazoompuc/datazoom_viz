@@ -455,6 +455,14 @@ def casos_comex():
         "linhas_minimo": 100,
         "aviso_comeca": "A comparação foi para 2002 → 2023",
     })
+    # A ressalva do % do PIB não estava fixada em lugar nenhum, e é o texto
+    # da tela com mais vontade de crescer: ela carrega duas advertências de
+    # método que precisam caber numa linha embaixo dos botões.
+    casos.append({
+        "nome": "Relativas/ressalva do % do PIB",
+        "query": "lang=pt&view=ranking&medida=pib&year=2015",
+        "aviso_comeca": "Passar de 100% acontece: exportação é valor bruto, PIB é valor adicionado.",
+    })
     # Par escrito na URL é escolha de quem abriu o link: não se mexe, e aí a
     # frase do ano que falta tem que explicar o motivo CERTO. Ela dizia
     # "a população do IBGE não tem 2023" para qualquer ano, inclusive para
@@ -473,14 +481,13 @@ def casos_comex():
         "query": "lang=pt&view=ranking&medida=pib&year=2024",
         "linhas_contem": ["Sem PIB municipal do IBGE para 2024. A série vai de 2002 a 2023."],
     })
-    # O ano pedido não se repete na lista de lacunas: em 2023 a frase dizia
-    # "sem população do IBGE para 2023 ... sem 2023".
+    # A lacuna que é o próprio ano pedido não pode repetir o número ("para
+    # 2023 ... sem 2023") nem desaparecer: sem ela a frase afirmaria uma faixa
+    # que contém o ano que acabou de recusar. Vira "esse ano".
     casos.append({
-        "nome": "Relativas/o ano que falta nao se repete",
+        "nome": "Relativas/a lacuna do ano pedido nao se contradiz",
         "query": "lang=pt&view=ranking&medida=percapita&year=2023",
-        # A frase fixada termina em "2026.", com o ponto: se a lacuna voltasse
-        # a entrar na lista, viria ", sem 2023" no lugar do ponto e não casaria.
-        "linhas_contem": ["Sem população do IBGE para 2023. A série vai de 2001 a 2026."],
+        "linhas_contem": ["Sem população do IBGE para 2023. A série vai de 2001 a 2026, sem esse ano."],
     })
 
     # Categoria de país inválida na URL: o app cura o estado e o <select>, e
