@@ -65,6 +65,12 @@ Em uma frase: **arquitetura diz por quê, guia diz como, runbook diz o que rodar
   python3 web/_export/smoke_web.py web/
   ```
 
+  **Para acrescentar um caso**, o cabeçalho do arquivo lista o que um caso
+  pode exigir além de `nome` e `query` (`passos`, `aviso_comeca`,
+  `linhas_minimo`, `linhas_contem`, `spark_subcaminhos`, `spark_difere_de` e
+  os outros), e a regra de ouro: volte o código ao defeito e confirme que o
+  caso novo falha. Caso que não falha com o bug de volta não testa nada.
+
   **Para acrescentar um app**, some uma entrada ao dicionário `APPS` com
   quatro peças: a sonda (um JS que devolve o que foi pintado), a lista de
   casos, a verificação específica, e a assinatura. O resto (servidor, erros de

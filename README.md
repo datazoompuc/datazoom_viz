@@ -51,7 +51,7 @@ App updates are being monitored in this [sheet](https://docs.google.com/spreadsh
  
  - "./web": contains the static JavaScript apps, one folder per app, plus "./web/_export" with the R scripts that generate their JSON/GeoJSON from the bases in "./data" and the guides for that world, and "./web/shared" with the CSS, images and JS the apps have in common. Files under "./web/<app>/data" are generated: never edit them by hand.
 
- - "./data-raw": contains .R scripts that generates both the .rds databases and the .csv files that are recorded in the "./data" directory. In order to generate the databases, the scripts use the datazoom.amazonia R package, developed by the Datazoom team. Each .R script is responsible for generating the .rds and .csv files for specific geographic aggregation of the researches. Some datasets have their own README with the update steps: [COMEX](data-raw/README_comex_data.md), [MapBiomas](data-raw/README_mapbiomas_data.md), [PIB municipal](data-raw/README_pibmunic_data.md) and [population](data-raw/README_population_data.md).
+ - "./data-raw": contains .R scripts that generates both the .rds databases and the .csv files that are recorded in the "./data" directory. In order to generate the databases, the scripts use the datazoom.amazonia R package, developed by the Datazoom team. Each .R script is responsible for generating the .rds and .csv files for specific geographic aggregation of the researches. Some datasets have their own README with the update steps: [COMEX](data-raw/README_comex_data.md), [MapBiomas](data-raw/README_mapbiomas_data.md), [PIB municipal](data-raw/README_pibmunic_data.md), [population](data-raw/README_population_data.md) and [exchange rate](data-raw/README_cambio_data.md).
  
 
 ## Directory Structure

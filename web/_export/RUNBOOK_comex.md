@@ -43,7 +43,7 @@ Lê **um arquivo só**: `data/comex_exp_munic_base.rds`, a base longa gerada
 por `data-raw/comex.R` e descrita em `../README_data.md`. Desde o merge de
 nov/2026 ela traz o nome do município, então não há mais auxiliar nenhum.
 
-Escreve 14 arquivos em `web/comex_exp_municipio/data/`:
+Escreve 15 arquivos em `web/comex_exp_municipio/data/`:
 
 | Arquivo | O que é |
 |---|---|
@@ -53,10 +53,25 @@ Escreve 14 arquivos em `web/comex_exp_municipio/data/`:
 | `products_sec.json`, `products_sh2.json`, `paises.json` | os rótulos pt/en |
 | `product_ranking.json` | ranking no nível SH4 |
 | `municipality_sh2_pais.json` | município × SH2 × país, para o filtro de país do Ranking |
+| `denominadores.json` | população e PIB por município, os agregados já somados (região e por UF), e a taxa de câmbio por ano, para as medidas relativas |
 | `dictionary.json` | intervalo de anos e quais são parciais |
 
-São catorze recortes diferentes da mesma base, por isso saem todos de um script
-só. O porquê está em `ARQUITETURA.md`.
+São quinze recortes da mesma base, por isso saem todos de um script só. O
+`denominadores.json` é a exceção parcial: ele lê `data/population.rds`,
+`data/pibmunic.rds` e `data/cambio_anual.rds`, e junta pelo **código do IBGE**,
+nunca pelo nome (as bases escrevem os nomes de jeitos diferentes, e casar por
+nome perde os 210 municípios acentuados, calado). Se um ano tiver PIB e não
+tiver câmbio o export **para**, com a instrução de rodar `data-raw/cambio.R`. O porquê está em `ARQUITETURA.md`.
+
+Nas duas bases de denominador ele lê a **Amazônia Legal inteira**
+(`amazonia_legal == 1`), não os 450 que exportam, e emite os agregados de
+região e de UF já somados. São 773 códigos na base de população e 772 com
+dado em 2015: município novo entra no meio da série (Mojuí dos Campos em
+2013, Boa Esperança do Norte em 2025), então contagem de município é por ano,
+nunca um número fixo. As células por município saem só para
+os 450, que são os que o app ranqueia. Essa assimetria é deliberada e está
+explicada em `ARQUITETURA.md`: somar as células daria um denominador menor que
+o real, porque município que nunca exportou continua tendo habitante.
 
 Cada arquivo de dados carrega **as duas medidas**, valor e quantidade, na
 mesma estrutura. É o que permite o botão Valor/Quantidade do app trocar sem
