@@ -561,6 +561,18 @@ def casos_comex():
         "spark_igual_a": "Faixa/regiao sem recorte",
     })
 
+    # No Explorar a faixa soma a SELEÇÃO, não o escopo: dois municípios dão
+    # US$ 4,3 bi em 2022 e a região dá US$ 64,2 bi, então o traço tem que
+    # diferir do caso sem recorte. E o denominador soma os MESMOS dois: por
+    # habitante dá US$ 14.003 (conferido no .rds), e dividir pela população
+    # da região daria duzentas vezes menos sem nada na tela denunciar.
+    casos.append({
+        "nome": "Faixa/soma a selecao do Explorar",
+        "query": "lang=pt&view=explore&medida=valor&year=2022"
+                 "&munis=Sorriso+-+MT%7CSinop+-+MT",
+        "spark_difere_de": "Faixa/regiao sem recorte",
+    })
+
     # A fatia mundial (#289) divide por PRODUTO, não por lugar, e no ranking
     # por produto o denominador deixa de ser constante. Isso muda a ordem, e
     # esta asserção atravessa duas linhas de propósito: sem a reordenação a
