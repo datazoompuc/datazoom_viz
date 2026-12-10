@@ -606,6 +606,39 @@ def casos_comex():
     # conferido na mão (faixa US$ 0 em 2022, contra US$ 140,4 mil antes),
     # mas sem caso que falhe com o defeito de volta ele não está testado.
 
+    # Os dois buracos que a terceira revisão independente usou para entrar.
+    # Nenhum dos 149 casos anteriores cobria estas duas combinações, e os
+    # dois defeitos que elas pegam foram introduzidos por consertos.
+
+    # Escopo de município com medida relativa: a faixa sumia porque a
+    # precedência do escopo estava escrita duas vezes e uma delas esquecia
+    # `scope`. A checagem de cobertura recusava uma divisão legítima e o
+    # traço virava uma tira em branco, em 84 combinações.
+    casos.append({
+        "nome": "Faixa/escopo de municipio em medida relativa",
+        "query": "lang=pt&year=2022&view=ranking&medida=percapita"
+                 "&rankorientation=produto&rankscope=Sorriso+-+MT",
+        # `spark_difere_de` NAO basta aqui, e eu cai nessa: com o defeito a
+        # faixa fica VAZIA, e traco vazio tambem "difere" do da regiao, entao
+        # o caso passava feliz. `spark_subcaminhos` exige que ela tenha sido
+        # desenhada: dois trechos, porque a populacao comeca em 2001 e falta
+        # em 2023. Com a recusa indevida sao zero.
+        "spark_subcaminhos": 2,
+        "spark_difere_de": "Faixa/regiao sem recorte",
+        "total_contem": ["US$ 23,3 mil"],
+    })
+    # Ranking de produtos com filtro de país na fatia mundial: as linhas
+    # caíam no denominador único e eram todas divididas pelo comércio
+    # mundial inteiro, com fatores de até 146 vezes, e a ordem vinha do
+    # valor absoluto. A asserção atravessa duas linhas porque prende as duas
+    # coisas: "Animais vivos" só fica em 2º na ordem da fatia.
+    casos.append({
+        "nome": "Mundial/ranking de produtos com filtro de pais",
+        "query": "lang=pt&year=2023&view=ranking&rankorientation=produto"
+                 "&rankprodutolevel=sec&rankpais=China&medida=mundial",
+        "linhas_contem": ["1.Produtos do reino vegetal2,0% | 2.Animais vivos"],
+    })
+
     # A fatia mundial (#289) divide por PRODUTO, não por lugar, e no ranking
     # por produto o denominador deixa de ser constante. Isso muda a ordem, e
     # esta asserção atravessa duas linhas de propósito: sem a reordenação a
