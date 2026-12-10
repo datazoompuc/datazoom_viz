@@ -4319,10 +4319,21 @@
 
     // true: o total tem que ser a soma destas linhas, nunca o total da regiao
     // precomputado — que e de todos os paises.
+    // `chaveMundial` como nas outras duas chamadas da orientacao Produtos: a
+    // linha E a categoria, entao cada uma divide pelo mundo DELA e a lista
+    // reordena. Sem isto as linhas caiam no denominador unico e eram todas
+    // divididas pelo comercio mundial inteiro: reino vegetal para a China
+    // saia com 0,062% em vez de 2,0%, e madeira com fator de 146 vezes. A
+    // ordem tambem vinha do valor absoluto.
+    //
+    // E a checagem de cobertura nao pegava, porque ali a declaracao e do
+    // CONJUNTO de linhas e a divisao e de CADA linha: "o conjunto cobre
+    // todos os produtos" e verdade, "cada linha cobre todos os produtos"
+    // nao e, e e essa a afirmacao que a divisao usa.
     renderRankingProdutoRows(t, rows,
       (r) => categoryShortLabelFor(level, r.produto),
       (r) => categoryLabelFor(level, r.produto),
-      true);
+      true, (r) => ({ nivel: level, categoria: r.produto }));
   }
 
   // Terceiro cruzamento da issue #270: ranqueia PAISES filtrando por municipio
@@ -6225,6 +6236,19 @@
     // tela: e isso que impede numerador e denominador de cobrirem coisas
     // diferentes. Se a fonte caiu para a regiao, a cobertura caiu junto.
     const fonte = fonteDaFaixa(campo, comControle);
+    // A cobertura do numerador da faixa, com a MESMA precedencia que
+    // denomDoEscopo usa: municipios somados, senao o escopo, senao a UF,
+    // senao a regiao. Escrever as duas listas separadas foi o erro: a
+    // declaracao olhava `munis` e `uf` e esquecia `scope`, entao com um
+    // municipio em escopo o numerador dizia "tudo", o denominador dizia
+    // "munis=aquele municipio", e a checagem recusava uma divisao legitima.
+    // A faixa sumia da tela em 84 de 336 combinacoes, em per capita e em
+    // % do PIB, e nenhum dos 149 casos da fumaca combinava escopo de
+    // municipio com medida relativa.
+    const cobDaFaixa = (f) => cob(
+      f.munis ? { munis: f.munis }
+        : (f.scope ? { munis: [f.scope] } : (f.uf ? { uf: f.uf } : null)),
+      f.categorias ? { nivel: f.nivel, categorias: f.categorias } : null);
     const denomDaFaixa = (ano) => {
       if (!comControle) return null;
       if (state.medida === "mundial") {
@@ -6257,11 +6281,7 @@
     sparkSeries = fonte.serie.map((p) => ({
       year: p.year,
       value: relativa
-        ? aplicaDenominador(p.bruto, denomDaFaixa(p.year),
-                            cob(fonte.munis ? { munis: fonte.munis }
-                                  : (fonte.uf ? { uf: fonte.uf } : null),
-                                fonte.categorias
-                                  ? { nivel: fonte.nivel, categorias: fonte.categorias } : null))
+        ? aplicaDenominador(p.bruto, denomDaFaixa(p.year), cobDaFaixa(fonte))
         : p.bruto,
     }));
     // Ano sem denominador é buraco, não zero (ver normalizaDataSource). Ele
