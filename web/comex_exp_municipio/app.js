@@ -1154,10 +1154,10 @@
     if (!d || !d.deProduto) return null;
     if (nivel == null || categoria == null) {
       const v = d.all.get(ano);
-      return v > 0 ? v : null;
+      return comCobertura(v, cob(null, null));
     }
     const v = d.porCategoria.get(nivel + "\u0000" + categoria + "\u0000" + ano);
-    return v > 0 ? v : null;
+    return comCobertura(v, cob(null, { nivel, categorias: [categoria] }));
   }
 
   // O recorte de produto que a tela corrente tem ligado, para a fatia mundial
@@ -1217,6 +1217,46 @@
     return (medidaRelativa() && denomPorMedida) ? denomPorMedida[state.medida] : null;
   }
 
+  // ---- Cobertura: que CONJUNTO um numero cobre ----
+  //
+  // Cinco vezes nesta base alguem somou uma coisa em cima e dividiu por outra
+  // embaixo. O numero sai plausivel, a ordem das barras continua crivel, so a
+  // escala muda, e nada na tela denuncia. Foi o achado mais grave de duas
+  // revisoes, e voltou depois de consertado, em lugares novos, porque cada
+  // ponto de divisao confiava em quem chamou.
+  //
+  // Agora todo denominador viaja com a declaracao do que ele cobre, quem
+  // divide declara o que somou, e aplicaDenominador se recusa a dividir
+  // quando os dois nao batem. Erro barulhento no lugar de numero errado.
+  //
+  // Duas dimensoes, e cada medida relativa divide por UMA delas. A outra fica
+  // livre de proposito: a soja de MT por habitante de MT restringe o produto
+  // em cima e divide pelo lugar embaixo, e esta certo; a fatia mundial da
+  // soja da Amazonia restringe o lugar em cima e divide pelo mundo da soja,
+  // e tambem esta certo.
+  //
+  //   lugar    null = a regiao inteira; senao { uf } ou { munis: [...] }
+  //   produto  null = todos os produtos; senao { nivel, categorias: [...] }
+  function cob(lugar, produto) {
+    return { lugar: lugar || null, produto: produto || null };
+  }
+
+  // Chave canonica de uma dimensao, para comparar sem depender de ordem.
+  function chaveDim(dim) {
+    if (!dim) return "tudo";
+    const partes = [];
+    if (dim.uf) partes.push("uf=" + dim.uf);
+    if (dim.munis) partes.push("munis=" + [...dim.munis].sort().join(","));
+    if (dim.nivel) partes.push("nivel=" + dim.nivel);
+    if (dim.categorias) partes.push("cats=" + [...dim.categorias].sort().join(","));
+    return partes.length ? partes.join("|") : "tudo";
+  }
+
+  // Um denominador com a cobertura dele colada.
+  function comCobertura(v, cobertura) {
+    return v > 0 ? { v, cob: cobertura } : null;
+  }
+
   function denomDe(municipio, ano) {
     const d = denomAtual();
     if (!d) return null;
@@ -1227,7 +1267,7 @@
       return denomMundial(nivel, categoria, ano);
     }
     const v = d.porMuni.get(municipio + "\u0000" + ano);
-    return v > 0 ? v : null;
+    return comCobertura(v, cob({ munis: [municipio] }, null));
   }
 
   // Denominador do ESCOPO num ano, com a precedencia de sempre: um municipio,
@@ -1248,10 +1288,10 @@
     if (municipio) return denomDe(municipio, ano);
     if (uf) {
       const v = d.porUf.get(uf + "\u0000" + ano);
-      return v > 0 ? v : null;
+      return comCobertura(v, cob({ uf }, null));
     }
     const v = d.regiao.get(ano);
-    return v > 0 ? v : null;
+    return comCobertura(v, cob(null, null));
   }
 
   // O denominador de uma celula cuja ENTIDADE e um produto. As medidas de
@@ -1263,11 +1303,43 @@
     return denomDoEscopo(municipio, uf, ano);
   }
 
-  // Aplica a razao, ja com o fator de porcentagem quando a medida e uma.
-  function aplicaDenominador(valor, denominador) {
+  // O PONTO UNICO: toda divisao passa por aqui, e quem divide DECLARA o que
+  // somou. A dimensao pela qual a medida divide tem que bater; a outra fica
+  // livre (ver o comentario de cob()).
+  //
+  // Nao dividir e a resposta certa quando as coberturas divergem: devolver um
+  // numero aqui seria produzir exatamente o defeito que esta funcao existe
+  // para impedir, e `null` ja quer dizer "nao ha o que mostrar" em todo o
+  // app. O console.error e para quem estiver desenvolvendo; na tela sai o
+  // mesmo traco de sempre.
+  // LIMITACAO CONHECIDA, e importante antes de confiar nesta checagem: ela
+  // so tem dois lados de verdade na dimensao de LUGAR. Ali o numerador
+  // declara o escopo explicitamente e o denominador o recebe por parametro,
+  // entao sao duas fontes independentes.
+  //
+  // Na dimensao de PRODUTO ela ainda e tautologica: varios numeradores
+  // derivam a cobertura chamando escopoDeProduto(), que e a MESMA funcao que
+  // denomDe/denomDoEscopo consultam para a fatia mundial. Os dois lados leem
+  // a mesma fonte e concordam mesmo quando a fonte esta errada. Testado: com
+  // o defeito do total contaminado reinstalado, a tela volta a dizer 9,1% e
+  // esta funcao nao reclama.
+  //
+  // Fechar isso e passar a cobertura de QUEM PRODUZIU as linhas, em vez de
+  // reconstrui-la relendo o estado: os quatro chamadores de totalDoEscopo e
+  // os dois sites do ranking.
+  function aplicaDenominador(valor, den, cobNumerador = cob(null, null)) {
     const d = denomAtual();
-    if (!d || !denominador) return null;
-    return d.porcento ? (valor / denominador) * 100 : valor / denominador;
+    if (!d || !den) return null;
+    const dimensao = d.deProduto ? "produto" : "lugar";
+    const doNum = chaveDim(cobNumerador[dimensao]);
+    const doDen = chaveDim(den.cob[dimensao]);
+    if (doNum !== doDen) {
+      console.error(
+        `cobertura divergente em ${dimensao}: o numerador cobre ${doNum} e o ` +
+        `denominador cobre ${doDen}. Nao dividi.`);
+      return null;
+    }
+    return d.porcento ? (valor / den.v) * 100 : valor / den.v;
   }
 
   // Divide pelo denominador da entidade. Fora de uma medida relativa devolve o
@@ -1276,7 +1348,12 @@
   // nunca zero.
   function normalizaValor(valor, municipio, ano) {
     if (!medidaRelativa()) return valor;
-    return aplicaDenominador(valor, denomDe(municipio, ano));
+    // O numerador e a exportacao DESTE municipio. Na fatia mundial o recorte
+    // de produto da tela vale para os dois lados (denomDe cuida disso).
+    const { nivel, categoria } = escopoDeProduto();
+    return aplicaDenominador(valor, denomDe(municipio, ano),
+      cob({ munis: [municipio] },
+          categoria != null ? { nivel, categorias: [categoria] } : null));
   }
 
   // Normaliza uma lista de {municipio, valor} e REORDENA.
@@ -1297,7 +1374,14 @@
   function totalDoEscopo(linhasNumerador, municipio, uf, ano) {
     const soma = linhasNumerador.reduce((s, r) => s + r.valor, 0);
     if (!medidaRelativa()) return soma;
-    return aplicaDenominador(soma, denomDoEscopo(municipio, uf, ano));
+    // O numerador cobre o escopo geografico e o recorte de produto da tela.
+    // Foi aqui que o total dizia 9,1%: as linhas cobriam todos os produtos e
+    // o denominador cobria uma secao so, porque uma categoria escolhida numa
+    // orientacao sobrevivia escondida na outra.
+    const { nivel, categoria } = escopoDeProduto();
+    return aplicaDenominador(soma, denomDoEscopo(municipio, uf, ano),
+      cob(municipio ? { munis: [municipio] } : (uf ? { uf } : null),
+          categoria != null ? { nivel, categorias: [categoria] } : null));
   }
 
   // A frase do "sem denominador" sai do DADO, não de anos escritos na mão.
@@ -4098,13 +4182,32 @@
   // deliberado: computeTrendMunicipalities e topKeysByTotal escolhem o top-N
   // somando a serie, entao eles passam a escolher por per capita, que e o que
   // a tela promete.
-  function normalizaDataSource(dataSource, denomDaChave) {
+  //
+  // `cobDaChave` diz o que a celula daquela chave cobre. Sem ela, a checagem
+  // de cobertura compararia "tudo" com o recorte real e recusaria divisoes
+  // legitimas, entao quem chama precisa declarar.
+  // A cobertura de uma celula cuja chave e um MUNICIPIO: o municipio, mais o
+  // recorte de produto da tela, que vale para todas as celulas.
+  function cobDoMunicipio(municipio) {
+    const { nivel, categoria } = escopoDeProduto();
+    return cob({ munis: [municipio] },
+               categoria != null ? { nivel, categorias: [categoria] } : null);
+  }
+
+  // A cobertura de uma celula cuja chave e um PRODUTO: o produto, mais o
+  // escopo geografico da tela.
+  function cobDoProduto(chave, nivel, municipio, uf) {
+    return cob(municipio ? { munis: [municipio] } : (uf ? { uf } : null),
+               { nivel, categorias: [chave] });
+  }
+
+  function normalizaDataSource(dataSource, denomDaChave, cobDaChave = () => cob(null, null)) {
     if (!medidaRelativa() || !dataSource) return dataSource;
     const out = new Map();
     for (const [chave, anos] of dataSource) {
       const m = new Map();
       for (const [ano, valor] of anos) {
-        const v = aplicaDenominador(valor, denomDaChave(chave, ano));
+        const v = aplicaDenominador(valor, denomDaChave(chave, ano), cobDaChave(chave));
         // null EXPLICITO, nao ausente. A fonte tinha valor nesse ano e quem
         // faltou foi o denominador. Omitir misturava esse caso com "nao
         // exportou", e todo consumidor faz `|| 0`: Ipiranga do Norte, que
@@ -4300,7 +4403,10 @@
         .map((r) => {
           const { nivel, categoria } = chaveMundial(r);
           const den = denomMundial(nivel, categoria, state.year);
-          return den ? { ...r, valor: aplicaDenominador(r.valor, den) } : null;
+          // A linha E o produto, entao a cobertura de produto dela e ela
+          // mesma, e bate com a do denominador por construcao.
+          const cobLinha = cob(null, { nivel, categorias: [categoria] });
+          return den ? { ...r, valor: aplicaDenominador(r.valor, den, cobLinha) } : null;
         })
         // Linha sem denominador sai da lista em vez de virar zero. Sao os SH4
         // que o BACI nao cobre: 1,1% dos pares que a Amazonia tem.
@@ -4313,7 +4419,16 @@
       // o que reordenar.
       const den = denomDoEscopo(state.rankingScope, state.uf, state.year);
       if (!den) { mostrarRankingSemDenominador(); return; }
-      rows = rows.map((r) => ({ ...r, valor: aplicaDenominador(r.valor, den) }));
+      // Cada linha cobre o escopo geografico e o recorte de produto da tela.
+      // Na orientacao por Paises as linhas sao paises e o recorte de produto
+      // e o da tela; na fatia mundial isso faz a cobertura divergir quando ha
+      // filtro de produto por outra via, e o ponto unico recusa a divisao em
+      // vez de produzir o numero errado que a revisao achou aqui.
+      const { nivel, categoria } = escopoDeProduto();
+      const cobLinha = cob(
+        state.rankingScope ? { munis: [state.rankingScope] } : (state.uf ? { uf: state.uf } : null),
+        categoria != null ? { nivel, categorias: [categoria] } : null);
+      rows = rows.map((r) => ({ ...r, valor: aplicaDenominador(r.valor, den, cobLinha) }));
     }
 
     const top = rows.slice(0, TOP_N);
@@ -4934,7 +5049,8 @@
       return;
     }
 
-    const dataSource = normalizaDataSource(changeDataSource(), (municipio, ano) => denomDe(municipio, ano));
+    const dataSource = normalizaDataSource(changeDataSource(),
+      (municipio, ano) => denomDe(municipio, ano), cobDoMunicipio);
     if (!dataSource) {
       document.getElementById("change-rows").innerHTML = `<div class="prodrank-loading">${loadingMarkup()}</div>`;
       const level = state.changeAggLevel;
@@ -5003,7 +5119,12 @@
           ? denomMundial(level, r.produto, r.ano)
           : (r.ano === yearA ? denA : denB);
         if (!den) { semDenominador.add(r.produto); continue; }
-        v = aplicaDenominador(r.valor, den);
+        // Na fatia mundial a linha E o produto; nas medidas de lugar ela
+        // cobre o escopo, e o produto fica livre.
+        const cobLinha = porProduto
+          ? cob(null, { nivel: level, categorias: [r.produto] })
+          : cob(scope ? { munis: [scope] } : (uf ? { uf } : null), null);
+        v = aplicaDenominador(r.valor, den, cobLinha);
       }
       if (r.ano === yearA) entry.valueA += v;
       else entry.valueB += v;
@@ -5539,8 +5660,11 @@
       ? normalizaDataSource(trendsProdutoDataSource(),
                             (chave, ano) => denomDeProdutoOuEscopo(
                               chave, state.trendsProdutoLevel,
-                              state.trendsScope, state.uf, ano))
-      : normalizaDataSource(trendsDataSource(), (municipio, ano) => denomDe(municipio, ano));
+                              state.trendsScope, state.uf, ano),
+                            (chave) => cobDoProduto(chave, state.trendsProdutoLevel,
+                                                    state.trendsScope, state.uf))
+      : normalizaDataSource(trendsDataSource(),
+          (municipio, ano) => denomDe(municipio, ano), cobDoMunicipio);
   }
 
   function updateTrendsMarkers() {
@@ -5620,7 +5744,8 @@
   function buildExploreSeries() {
     if (state.exploreOrientation !== "municipio") return buildExploreProdutoSeries();
 
-    const dataSource = normalizaDataSource(exploreDataSource(), (municipio, ano) => denomDe(municipio, ano));
+    const dataSource = normalizaDataSource(exploreDataSource(),
+      (municipio, ano) => denomDe(municipio, ano), cobDoMunicipio);
     if (!dataSource) return null;
 
     const years = anosDaSerie();
@@ -5655,7 +5780,8 @@
     const dataSource = normalizaDataSource(
       categoryRowsToProdutoMap(scopeCompositionRows(level, state.exploreScope, state.uf)),
       (chave, ano) => denomDeProdutoOuEscopo(
-        chave, level, state.exploreScope, state.uf, ano));
+        chave, level, state.exploreScope, state.uf, ano),
+      (chave) => cobDoProduto(chave, level, state.exploreScope, state.uf));
 
     const years = anosDaSerie();
 
@@ -6103,11 +6229,11 @@
         // mesmo rotulo, e a faixa ficaria em outra escala que o grafico.
         let soma = 0;
         for (const c of fonte.categorias) {
-          const v = denomMundial(fonte.nivel, c, ano);
-          if (!v) return null;
-          soma += v;
+          const d = denomMundial(fonte.nivel, c, ano);
+          if (!d) return null;
+          soma += d.v;
         }
-        return soma;
+        return comCobertura(soma, cob(null, { nivel: fonte.nivel, categorias: fonte.categorias }));
       }
       if (fonte.munis) {
         // A soma dos denominadores dos MESMOS municipios que o numerador
@@ -6115,17 +6241,23 @@
         // daria uma razao com cobertura menor embaixo do que em cima.
         let soma = 0;
         for (const m of fonte.munis) {
-          const v = denomDe(m, ano);
-          if (!v) return null;
-          soma += v;
+          const d = denomDe(m, ano);
+          if (!d) return null;
+          soma += d.v;
         }
-        return soma;
+        return comCobertura(soma, cob({ munis: fonte.munis }, null));
       }
       return denomDoEscopo(fonte.scope, fonte.uf, ano);
     };
     sparkSeries = fonte.serie.map((p) => ({
       year: p.year,
-      value: relativa ? aplicaDenominador(p.bruto, denomDaFaixa(p.year)) : p.bruto,
+      value: relativa
+        ? aplicaDenominador(p.bruto, denomDaFaixa(p.year),
+                            cob(fonte.munis ? { munis: fonte.munis }
+                                  : (fonte.uf ? { uf: fonte.uf } : null),
+                                fonte.categorias
+                                  ? { nivel: fonte.nivel, categorias: fonte.categorias } : null))
+        : p.bruto,
     }));
     // Ano sem denominador é buraco, não zero (ver normalizaDataSource). Ele
     // sai da escala, sai do traço e o tooltip ali diz que não há dado.
