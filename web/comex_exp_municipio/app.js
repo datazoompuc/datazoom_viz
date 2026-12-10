@@ -4216,7 +4216,15 @@
         // com "2004: 0,0%" na Variacao. Zero inventado onde nao ha conta.
         m.set(ano, v == null ? null : v);
       }
-      if ([...m.values()].some((v) => v != null)) out.set(chave, m);
+      // A chave FICA, mesmo com todos os anos nulos. Descarta-la desfazia o
+      // null explicito que o comentario acima defende: o consumidor recebia
+      // `undefined` de dataSource.get(chave), a guarda de `=== null` nao
+      // pegava, e o `|| 0` logo abaixo inventava o zero de volta. Era assim
+      // que a Variacao desenhava 450 linhas de "0,0% -> 0,0%" na secao
+      // "Transacoes especiais", que e a unica da COMEX sem equivalente no
+      // BACI. Quem nao quer entidade sem dado e quem ESCOLHE o top-N, e o
+      // filtro mora la (ver computeTrendMunicipalities e topKeysByTotal).
+      out.set(chave, m);
     }
     return out;
   }
@@ -4989,6 +4997,22 @@
   // in the Legal Amazon (the same long-scrollable-list idiom the
   // produto-orientation's own SH2 tier already uses at up to 97 rows).
   function computeChangeRows(uf, yearA, yearB, dataSource = totalsByMunicipio) {
+    // Quando NADA no recorte tem denominador, a resposta nao e zero para
+    // todo mundo: e "sem denominador" para a tela inteira. Acontece com a
+    // secao "Transacoes especiais", a unica da COMEX sem equivalente no
+    // BACI, e com os SH4 que o BACI nao cobre.
+    //
+    // Sem esta guarda, os municipios que nunca exportaram aquela categoria
+    // nem aparecem no dataSource: `years` vem `undefined`, a guarda de
+    // `=== null` abaixo nao pega, e o `|| 0` escreve 436 linhas de
+    // "0,0% -> 0,0%" para uma secao onde nenhuma conta existe.
+    if (medidaRelativa()) {
+      let algumComConta = false;
+      for (const anos of dataSource.values()) {
+        if ([...anos.values()].some((v) => v != null)) { algumComConta = true; break; }
+      }
+      if (!algumComConta) return [];
+    }
     const rows = [];
     for (const [municipio, meta] of municipioMeta) {
       if (uf && meta.uf !== uf) continue;
@@ -5055,6 +5079,17 @@
     if (medidaRelativa()) {
       const vazio = [state.yearA, state.yearB].find((a) => anoSemDenominador(a));
       if (vazio) { mostrarMudancaSemDenominador(vazio); return; }
+      // A mesma guarda para a CATEGORIA sem denominador, que a de cima nao
+      // pega porque ela olha o buraco global de ano. "Transacoes especiais" e
+      // a unica secao da COMEX sem equivalente no BACI, e os anos dela estao
+      // todos presentes: o que falta e o denominador daquela categoria.
+      //
+      // Sem isto a tela dizia "Nada exportado com estes filtros", que e
+      // falso: a secao exportou US$ 178,9 mi em 2012. O que nao existe e a
+      // conta, e `textoSemDenominador` ja sabe explicar isso.
+      const semA = !denomDoEscopo(state.changeScope, state.uf, state.yearA);
+      const semB = !denomDoEscopo(state.changeScope, state.uf, state.yearB);
+      if (semA || semB) { mostrarMudancaSemDenominador(semA ? state.yearA : state.yearB); return; }
     }
 
     // Axis swap: instead of comparing municípios for one product/category,
@@ -5260,6 +5295,10 @@
   function computeTrendMunicipalities(topN, dataSource = totalsByMunicipio, uf = state.uf) {
     const totals = Array.from(dataSource.entries())
       .filter(([municipio]) => !uf || (municipioMeta.get(municipio) && municipioMeta.get(municipio).uf === uf))
+      // Entidade sem NENHUM ano com conta nao entra no top-N: ela nao tem o
+      // que mostrar, e somar nulos daria total 0, que a poria no fim da lista
+      // mas ainda dentro dela quando ha menos de topN entidades com dado.
+      .filter(([, years]) => [...years.values()].some((v) => v != null))
       .map(([municipio, years]) => {
         let sum = 0;
         for (const v of years.values()) sum += v;
@@ -5464,11 +5503,14 @@
   // município-specific uf-filtering baked in; this is the plain version for
   // sources whose keys aren't municípios (e.g. product categories).
   function topKeysByTotal(dataSource, topN) {
-    const totals = Array.from(dataSource.entries()).map(([key, years]) => {
-      let sum = 0;
-      for (const v of years.values()) sum += v;
-      return { key, total: sum };
-    });
+    const totals = Array.from(dataSource.entries())
+      // Idem: sem nenhum ano com conta, fica de fora da escolha.
+      .filter(([, years]) => [...years.values()].some((v) => v != null))
+      .map(([key, years]) => {
+        let sum = 0;
+        for (const v of years.values()) sum += v;
+        return { key, total: sum };
+      });
     totals.sort((a, b) => b.total - a.total);
     return totals.slice(0, topN).map((d) => d.key);
   }
