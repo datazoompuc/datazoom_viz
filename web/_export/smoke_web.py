@@ -52,6 +52,9 @@ Além de `nome` e `query`, que todo caso tem:
                         legenda e cabeçalhos já somam nove elementos)
     linhas_contem       pedaços de texto que têm que aparecer nas linhas,
                         inclusive na frase de tela vazia
+    total_contem        pedaço de texto que tem que aparecer no rótulo de
+                        total. Separado de `linhas_contem` porque linha certa
+                        com total errado é um estado que já aconteceu
     spark_subcaminhos   quantos trechos o traço da faixa de anos tem; mais de
                         um significa buraco, que é o certo onde falta
                         denominador
@@ -213,6 +216,12 @@ SONDA_COMEX = """() => {
     // e contornavam o defeito sem saber.
     nLinhas: document.querySelectorAll(
       '#ranking-rows .rank-row, #change-rows .change-row').length,
+    // O rótulo de total, sozinho. Ele estava só dentro de `ranking`, colado
+    // na primeira linha, e por isso nenhum caso conseguia falar só dele. O
+    // denominador contaminado da #291 errava EXATAMENTE aqui: as linhas
+    // saíam certas, cada uma com o seu denominador, e só o total dividia a
+    // região inteira pelo mundo de uma seção.
+    totalRotulo: (document.getElementById('region-total-label') || {}).textContent || '',
     // Nome e valor de cada cartão de Tendências. O valor do cabeçalho tinha o
     // seu próprio buraco: o ano sem denominador só DESTA entidade chega como
     // null e o `|| 0` escrevia 0,0%. Nada em `marcas`, `ranking` ou `linhas`
@@ -601,6 +610,51 @@ def casos_comex():
         "nao_no_titulo": "compatível com a floresta",
     })
 
+    # Os quatro achados da revisão independente da #291, todos com a mesma
+    # raiz: escopoDeProduto() adivinhava o recorte a partir de um par de
+    # campos que nem sempre era o par ativo da tela.
+
+    # No nível SH4 a escolha mora em `rankproduct`, não em `rankcategory`.
+    # Lendo o campo errado a soja caía no comércio mundial INTEIRO: o total
+    # dizia 0,092% em vez de 22,3%, fator de 242. Os dois casos abaixo pedem
+    # o MESMO número pelos dois caminhos, e é essa igualdade que pega o erro.
+    casos.append({
+        "nome": "Mundial/soja por produto",
+        "query": "lang=pt&view=ranking&rankorientation=produto"
+                 "&rankprodutolevel=sh4&medida=mundial&year=2023",
+        "linhas_contem": ["1.Soja, mesmo triturada22,3%"],
+    })
+    casos.append({
+        "nome": "Mundial/soja pelo filtro de SH4 da outra orientacao",
+        "query": "lang=pt&view=ranking&medida=mundial&year=2023"
+                 "&rankagglevel=sh4&rankproduct=1201",
+        "linhas_contem": ["1.Sorriso - MT1,5%"],
+    })
+    # Categoria escolhida na orientação Municípios sobrevive no estado quando
+    # a orientação vira Produtos, e o seletor sai da tela. Lê-la ali dava um
+    # total de 9,1%, a região inteira dividida pelo mundo de uma seção só.
+    casos.append({
+        "nome": "Mundial/categoria fora da tela nao contamina",
+        "query": "lang=pt&view=ranking&rankorientation=produto&medida=mundial"
+                 "&year=2023&rankagglevel=sec&rankcategory=Produtos+do+reino+vegetal",
+        "linhas_contem": ["1.Produtos do reino vegetal4,2%"],
+        # O total é o que erra aqui: as linhas têm cada uma o seu denominador
+        # e saem certas mesmo com a contaminação. Com ela, o total diz 9,1%,
+        # a região inteira sobre o mundo do reino vegetal.
+        "total_contem": ["0,3%"],
+    })
+    # A orientação Países não tem denominador: o BACI publica o mundo por
+    # produto. Antes de ser explícito, cada tela falhava calada e diferente,
+    # e o Explorar chegava a desenhar cinco traços retos em 0,0%. Agora a
+    # medida cai para Valor com motivo PRÓPRIO, diferente do da Composição.
+    casos.append({
+        "nome": "Mundial/Paises cai para valor com o motivo certo",
+        "query": "lang=pt&view=ranking&rankorientation=pais&medida=mundial&year=2023",
+        "normaliza_extra": {"medida"},
+        "aviso_comeca": "A medida voltou para Valor: a fatia é do mundo de um produto",
+        "linhas_contem": ["1.ChinaUS$ 27,5 bi"],
+    })
+
     # A ressalva do % do PIB não estava fixada em lugar nenhum, e é o texto
     # da tela com mais vontade de crescer: ela carrega duas advertências de
     # método que precisam caber numa linha embaixo dos botões.
@@ -986,6 +1040,15 @@ def roda_app(pagina, base, app, cfg, falhas):
                                    f"link {href!r} respondeu {codigo}", url))
 
         # `linhas_minimo`: quantas linhas a tela precisa ter desenhado.
+        # `total_contem`: o rótulo de total, que tem denominador próprio e
+        # pode errar sozinho.
+        faltando_total = [p for p in caso.get("total_contem", [])
+                          if p not in r.get("totalRotulo", "")]
+        if faltando_total:
+            falhas.append((f"{app}/{nome}", "não achei no total "
+                           f"{r.get('totalRotulo','')!r}: "
+                           + ", ".join(repr(p) for p in faltando_total), url))
+
         # `cartoes_contem`: o cabeçalho de UM cartão de Tendências. O ano que
         # falta só para aquela entidade tem que dar traço, não zero.
         faltando_cartao = [p for p in caso.get("cartoes_contem", [])

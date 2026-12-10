@@ -163,6 +163,8 @@
       medida_mundial_ressalva: "Fatia da Amazônia Legal nas exportações mundiais do que está selecionado, pelo BACI/CEPII. A exportação conta na sede do exportador, não onde se produziu.",
       medida_relativa_indisponivel: "Não dá na Composição: ela empilha os estados até o total da região, e cada estado seria dividido por um número diferente.",
       medida_relativa_caiu: "A medida voltou para Valor: a Composição empilha os estados até o total da região, e cada estado seria dividido por um número diferente.",
+      medida_mundial_caiu_pais: "A medida voltou para Valor: a fatia é do mundo de um produto, e o BACI não publica um total mundial por país de destino.",
+      medida_mundial_sem_pais: "Não dá por Países: a fatia é do mundo de um produto, e o BACI não publica um total mundial por país de destino.",
       medida_sem_denominador: "Sem {serie} para {ano}. A série vai de {de} a {ate}{buracos}.",
       denom_buracos: ", sem {anos}",
       denom_esse_ano: "esse ano",
@@ -360,6 +362,8 @@
       medida_mundial_ressalva: "The Legal Amazon's share of world exports of whatever is selected, from BACI/CEPII. Exports count at the exporter's head office, not where the goods were made.",
       medida_relativa_indisponivel: "Not available in Composition: it stacks the states up to the region total, and each state would be divided by a different number.",
       medida_relativa_caiu: "The measure went back to Value: Composition stacks the states up to the region total, and each state would be divided by a different number.",
+      medida_mundial_caiu_pais: "The measure went back to Value: the share is of the world of a product, and BACI publishes no world total per destination country.",
+      medida_mundial_sem_pais: "Not available by Country: the share is of the world of a product, and BACI publishes no world total per destination country.",
       medida_sem_denominador: "No {serie} for {ano}. The series runs from {de} to {ate}{buracos}.",
       denom_buracos: ", except {anos}",
       denom_esse_ano: "that year",
@@ -569,7 +573,7 @@
     lang: "pt",
     year: null,
     // Uma das quatro de MEDIDAS. Global: vale para todas as telas, e as telas
-    // que não a definem caem para "valor" avisando (ver medidaRelativaVale).
+    // que não a definem caem para "valor" avisando (ver medidaValeNaTela).
     medida: "valor",
     embed: false,
     view: "ranking", // "ranking" | "composition" | "change" | "trends" | "explore"
@@ -1154,13 +1158,45 @@
   // O recorte de produto que a tela corrente tem ligado, para a fatia mundial
   // saber por quanto dividir quando a entidade NAO e um produto (um ranking de
   // municipios, por exemplo). "all" devolve nulo, que quer dizer o mundo todo.
+  function orientacaoDaTela(view = state.view) {
+    return {
+      ranking: state.rankingOrientation,
+      trends: state.trendsOrientation,
+      change: state.changeOrientation,
+      explore: state.exploreOrientation
+    }[view] || null;
+  }
+
   function escopoDeProduto(view = state.view) {
+    // So a orientacao por MUNICIPIO tem filtro de produto valendo. Nas outras
+    // o seletor sai da tela e o estado fica guardado, e le-lo aqui
+    // contaminava o denominador: com "reino vegetal" escolhido em Municipios
+    // e depois a orientacao trocada para Produtos, o total do Ranking dizia
+    // 9,1%, que e a regiao INTEIRA dividida pelo mundo de uma secao so.
+    // Numerador e denominador cobrindo coisas diferentes, o mesmo defeito que
+    // o commit 7d76dee consertou na faixa de anos.
+    const orientacao = orientacaoDaTela(view);
+    if (orientacao && orientacao !== "municipio") return { nivel: null, categoria: null };
+
     const nivel = {
       ranking: state.rankingAggLevel,
       trends: state.trendsAggLevel,
       change: state.changeAggLevel,
       explore: state.exploreAggLevel
     }[view];
+
+    // No Ranking o nivel SH4 guarda a escolha em `rankingProduct`, e nao em
+    // `rankingCategory`. Ler o campo errado devolvia "tudo" e a soja passava
+    // a ser dividida pelo comercio mundial inteiro: Sorriso aparecia com
+    // 0,0063% no lugar de 1,52%, e o total com 0,092% no lugar de 22,25%.
+    // Fator de 242. E a categoria da secao sobrevive no estado ao trocar o
+    // nivel para SH4, entao ela tambem nao pode ser consultada aqui.
+    if (view === "ranking" && nivel === "sh4") {
+      return state.rankingProduct
+        ? { nivel: "sh4", categoria: state.rankingProduct }
+        : { nivel: null, categoria: null };
+    }
+
     const categoria = {
       ranking: state.rankingCategory,
       trends: state.trendsCategory,
@@ -2548,7 +2584,7 @@
     const decodedMunis = qMunis ? qMunis.split("|").filter((m) => totalsByMunicipio.has(m)) : [];
     state.exploreMunis = decodedMunis.length ? decodedMunis : computeTrendMunicipalities(5);
     state.medida = MEDIDAS.includes(params.get("medida")) ? params.get("medida") : "valor";
-    if (medidaRelativa() && !medidaRelativaVale(state.view)) {
+    if (!medidaValeNaTela(state.medida, state.view)) {
       state.medida = "valor";
       avisoMedidaCaiu = state.view;
     }
@@ -3107,7 +3143,7 @@
 
   function setMedida(medida) {
     if (!MEDIDAS.includes(medida) || medida === state.medida) return;
-    if (medida !== "valor" && medida !== "kg" && !medidaRelativaVale(state.view)) return;
+    if (!medidaValeNaTela(medida, state.view)) return;
     avisoAnoAjustado = null;
     avisoMedidaCaiu = null;
     trocaDeMedidaPendente = true;
@@ -3142,8 +3178,30 @@
   // tempo ele desabilitou so as duas relativas e sobraram dois botoes
   // habilitados e inertes, pior que nao ter grupo. Escondido, a medida
   // escolhida fica guardada e volta intacta quando a pessoa sai do mapa.
-  function medidaRelativaVale(view) {
-    return view !== "composition";
+  // Uma medida vale nesta tela? Era uma pergunta so sobre a tela, e passou a
+  // depender tambem da MEDIDA: a fatia mundial divide pelo mundo de um
+  // PRODUTO, e o BACI nao publica um total mundial por pais de destino. Na
+  // orientacao por Paises ela nao tem denominador nenhum, e antes disso ser
+  // explicito cada tela falhava de um jeito calado e diferente: o Ranking
+  // dizia "Sem comercio mundial do BACI para 2023" num ano que o BACI cobre,
+  // Tendencias nao desenhava cartao, a Variacao nao desenhava linha, e o
+  // Explorar desenhava cinco tracos retos em 0,0%, que e zero inventado.
+  function medidaValeNaTela(medida, view = state.view) {
+    if (medida !== "percapita" && medida !== "pib" && medida !== "mundial") return true;
+    if (view === "composition") return false;
+    if (medida === "mundial" && orientacaoDaTela(view) === "pais") return false;
+    return true;
+  }
+
+  // Cai para valor quando a medida corrente nao vale aqui, avisando. Chamada
+  // de todo lugar que muda tela OU orientacao: a orientacao muda sem a tela
+  // mudar, e esquece-la deixaria a medida viva onde ela nao tem denominador.
+  function garanteMedidaValida(view = state.view) {
+    if (avisoMedidaCaiu !== view) avisoMedidaCaiu = null;
+    if (!medidaValeNaTela(state.medida, view)) {
+      state.medida = "valor";
+      avisoMedidaCaiu = view;
+    }
   }
 
   // Telas que OFERECEM o controle de medida. O Mapa nao oferece, e por isso
@@ -3163,12 +3221,18 @@
 
     // Desabilitar, e nao esconder: um botao que some sem explicacao faz a
     // pessoa procurar o que ela viu na tela anterior.
-    const vale = medidaRelativaVale(state.view);
-    for (const id of ["medida-percapita", "medida-pib", "medida-mundial"]) {
-      const btn = document.getElementById(id);
+    for (const m of ["percapita", "pib", "mundial"]) {
+      const btn = document.getElementById(`medida-${m}`);
       if (!btn) continue;
+      const vale = medidaValeNaTela(m);
       btn.disabled = !vale;
-      btn.title = vale ? "" : I18N[state.lang].medida_relativa_indisponivel;
+      // Cada motivo tem a sua frase: a Composicao empilha, e Paises nao tem
+      // mundo. Uma frase so para os dois explicaria o errado em metade dos
+      // casos, que foi o defeito de "Por habitante nao vale na Composicao"
+      // aparecendo para quem tinha pedido % do PIB.
+      btn.title = vale ? "" : (orientacaoDaTela() === "pais" && m === "mundial"
+        ? I18N[state.lang].medida_mundial_sem_pais
+        : I18N[state.lang].medida_relativa_indisponivel);
     }
     // O aviso só aparece onde ele vale: somar quilos entre produtos
     // diferentes compara peso, não relevância econômica. Nas telas
@@ -3185,7 +3249,9 @@
       const t = I18N[state.lang];
       let texto = null;
       if (avisoAnoAjustado) texto = avisoAnoAjustado;
-      else if (avisoMedidaCaiu === state.view) texto = t.medida_relativa_caiu;
+      else if (avisoMedidaCaiu === state.view) {
+        texto = orientacaoDaTela() === "pais" ? t.medida_mundial_caiu_pais : t.medida_relativa_caiu;
+      }
       else if (state.medida === "pib") texto = t.medida_pib_ressalva;
       else if (state.medida === "mundial") texto = t.medida_mundial_ressalva;
       else if (state.medida === "kg" && orientacaoCategorica) texto = t.medida_hint_produto;
@@ -3205,11 +3271,7 @@
     // A medida e global e nem toda tela a define. Cair para valor sem dizer
     // nada deixaria o grafico certo com o botao mentindo, entao a queda
     // aparece no aviso embaixo dos botoes (ver aplicarMedida).
-    if (avisoMedidaCaiu !== view) avisoMedidaCaiu = null;
-    if (medidaRelativa() && !medidaRelativaVale(view)) {
-      state.medida = "valor";
-      avisoMedidaCaiu = view;
-    }
+    garanteMedidaValida(view);
     document.getElementById("view-ranking").classList.toggle("active", view === "ranking");
     document.getElementById("view-composition").classList.toggle("active", view === "composition");
     document.getElementById("view-change").classList.toggle("active", view === "change");
@@ -3254,6 +3316,9 @@
   // switch (no reset), so toggling back and forth doesn't lose a choice.
   function setRankingOrientation(orientation) {
     state.rankingOrientation = orientation;
+    // A orientacao muda sem a tela mudar, e a fatia mundial nao vale por
+    // Paises: sem isto ela sobreviveria a troca, sem denominador.
+    garanteMedidaValida();
     aplicarOrientacao("ranking", orientation);
     updateUrl();
     render();
@@ -3304,6 +3369,9 @@
 
   function setChangeOrientation(orientation) {
     state.changeOrientation = orientation;
+    // A orientacao muda sem a tela mudar, e a fatia mundial nao vale por
+    // Paises: sem isto ela sobreviveria a troca, sem denominador.
+    garanteMedidaValida();
     aplicarOrientacao("change", orientation);
     updateUrl();
     render();
@@ -3311,6 +3379,9 @@
 
   function setTrendsOrientation(orientation) {
     state.trendsOrientation = orientation;
+    // A orientacao muda sem a tela mudar, e a fatia mundial nao vale por
+    // Paises: sem isto ela sobreviveria a troca, sem denominador.
+    garanteMedidaValida();
     aplicarOrientacao("trends", orientation);
     updateUrl();
     render();
@@ -3318,6 +3389,9 @@
 
   function setExploreOrientation(orientation) {
     state.exploreOrientation = orientation;
+    // A orientacao muda sem a tela mudar, e a fatia mundial nao vale por
+    // Paises: sem isto ela sobreviveria a troca, sem denominador.
+    garanteMedidaValida();
     aplicarOrientacao("explore", orientation);
     updateUrl();
     render();
