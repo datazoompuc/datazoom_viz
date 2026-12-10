@@ -7,7 +7,7 @@ name: Atualiza PNADC
 
 on:
   # TEMPORARIO (so para testar na branch; apagar antes de mergear): roda sozinho
-  # com o ano 2024 quando este arquivo muda na branch pnadc-bases-separadas.
+  # (todos os anos, e abre o PR) quando este arquivo muda na branch pnadc-bases-separadas.
   push:
     branches: [pnadc-bases-separadas]
     paths: ['.github/workflows/atualiza-pnadc.yml', 'scripts/pnadc_matriz.R', 'scripts/pnadc_checa.R', 'scripts/pnadc_ftp.R', 'scripts/pnadc_combina.R', 'data-raw/ibge_pnadc.R']
@@ -61,7 +61,7 @@ jobs:
       - name: Comparar o FTP com a ultima atualizacao
         id: checagem
         env:
-          PNADC_ANOS: ${{ inputs.anos || (github.event_name == 'push' && '2024' || '') }}
+          PNADC_ANOS: ${{ inputs.anos }}
           PNADC_FORCAR: ${{ inputs.forcar || github.event_name == 'push' }}
         run: Rscript scripts/pnadc_checa.R
 
@@ -99,7 +99,7 @@ jobs:
       - name: Montar a lista
         id: lista
         env:
-          PNADC_ANOS: ${{ inputs.anos || (github.event_name == 'push' && '2024' || '') }}
+          PNADC_ANOS: ${{ inputs.anos }}
         run: Rscript scripts/pnadc_matriz.R
 
   processa:
@@ -186,7 +186,7 @@ jobs:
 
       - name: Juntar e gravar as bases
         env:
-          PNADC_PARCIAL: ${{ inputs.anos != '' || github.event_name == 'push' }}
+          PNADC_PARCIAL: ${{ inputs.anos != '' }}
         run: Rscript scripts/pnadc_combina.R resultados data
 
       - name: Baixar a assinatura do FTP
@@ -214,7 +214,7 @@ jobs:
           retention-days: 14
 
       - name: Abrir PR com as bases novas
-        if: ${{ (inputs.abrir_pr || github.event_name == 'schedule') && inputs.anos == '' }}
+        if: ${{ (inputs.abrir_pr || github.event_name == 'schedule' || github.event_name == 'push') && inputs.anos == '' }}
         continue-on-error: true   # se o repositorio nao permitir PRs do Actions, as bases ficam no artefato
         uses: peter-evans/create-pull-request@v7
         with:
