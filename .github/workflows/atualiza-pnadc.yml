@@ -134,9 +134,9 @@ jobs:
         env:
           GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}   # sem isso o remotes usa uma chave embutida invalida (erro 401)
         run: |
-          Rscript -e "install.packages(c('tidyverse','haven','zoo','magrittr','remotes'), repos = 'https://cloud.r-project.org')"
+          Rscript -e "install.packages(c('tidyverse','haven','zoo','magrittr','remotes'))"
           Rscript -e "remotes::install_github('datazoompuc/datazoom.social', upgrade = 'never')"
-          Rscript -e "for (p in c('tidyverse','haven','zoo','magrittr','datazoom.social')) stopifnot(requireNamespace(p, quietly = TRUE))"
+          Rscript -e "pk <- c('tidyverse','haven','zoo','magrittr','datazoom.social'); falta <- pk[!sapply(pk, requireNamespace, quietly = TRUE)]; if (length(falta)) stop('Pacote(s) nao instalado(s): ', paste(falta, collapse = ', '))"
 
       - name: Baixar e processar o ano ${{ matrix.ano }}
         env:
@@ -175,8 +175,8 @@ jobs:
 
       - name: Instalar pacotes R
         run: |
-          Rscript -e "install.packages(c('dplyr','purrr','readr'), repos = 'https://cloud.r-project.org')"
-          Rscript -e "for (p in c('dplyr','purrr','readr')) stopifnot(requireNamespace(p, quietly = TRUE))"
+          Rscript -e "install.packages(c('dplyr','purrr','readr'))"
+          Rscript -e "pk <- c('dplyr','purrr','readr'); falta <- pk[!sapply(pk, requireNamespace, quietly = TRUE)]; if (length(falta)) stop('Pacote(s) nao instalado(s): ', paste(falta, collapse = ', '))"
 
       - name: Baixar os resultados de cada ano
         uses: actions/download-artifact@v4
