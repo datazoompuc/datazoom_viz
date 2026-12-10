@@ -1312,21 +1312,17 @@
   // para impedir, e `null` ja quer dizer "nao ha o que mostrar" em todo o
   // app. O console.error e para quem estiver desenvolvendo; na tela sai o
   // mesmo traco de sempre.
-  // LIMITACAO CONHECIDA, e importante antes de confiar nesta checagem: ela
-  // so tem dois lados de verdade na dimensao de LUGAR. Ali o numerador
-  // declara o escopo explicitamente e o denominador o recebe por parametro,
-  // entao sao duas fontes independentes.
+  // A independencia dos dois lados e o que faz esta checagem valer: a
+  // cobertura do numerador vem de QUEM MONTOU as linhas e a do denominador
+  // vem de quem o produziu. Enquanto o numerador a reconstruia chamando
+  // escopoDeProduto(), que e a mesma funcao que os denominadores consultam,
+  // os dois concordavam mesmo com a fonte errada e a checagem era
+  // decorativa. Nao volte a derivar cobertura de numerador aqui dentro.
   //
-  // Na dimensao de PRODUTO ela ainda e tautologica: varios numeradores
-  // derivam a cobertura chamando escopoDeProduto(), que e a MESMA funcao que
-  // denomDe/denomDoEscopo consultam para a fatia mundial. Os dois lados leem
-  // a mesma fonte e concordam mesmo quando a fonte esta errada. Testado: com
-  // o defeito do total contaminado reinstalado, a tela volta a dizer 9,1% e
-  // esta funcao nao reclama.
-  //
-  // Fechar isso e passar a cobertura de QUEM PRODUZIU as linhas, em vez de
-  // reconstrui-la relendo o estado: os quatro chamadores de totalDoEscopo e
-  // os dois sites do ranking.
+  // Testado dos dois lados: com o defeito do total contaminado reinstalado,
+  // esta funcao recusa e escreve "o numerador cobre tudo e o denominador
+  // cobre nivel=sec|cats=Produtos do reino vegetal"; com ele consertado, o
+  // mesmo caminho divide e da 0,3%.
   function aplicaDenominador(valor, den, cobNumerador = cob(null, null)) {
     const d = denomAtual();
     if (!d || !den) return null;
@@ -1371,17 +1367,17 @@
   // Total do escopo na medida corrente. Numa medida relativa e a SOMA DOS
   // NUMERADORES dividida pelo denominador do escopo, nunca a soma das razoes
   // de cada municipio: media de razoes nao e a razao das somas.
-  function totalDoEscopo(linhasNumerador, municipio, uf, ano) {
+  //
+  // `produtoDasLinhas` e o que as LINHAS cobrem em produto, e tem que vir de
+  // quem as montou. Reconstrui-lo aqui chamando escopoDeProduto() tornava a
+  // checagem tautologica: o denominador consulta a MESMA funcao, os dois
+  // lados concordavam, e o total contaminado de 9,1% passava batido. Null
+  // quer dizer "todos os produtos", que e o caso da maioria das telas.
+  function totalDoEscopo(linhasNumerador, municipio, uf, ano, produtoDasLinhas = null) {
     const soma = linhasNumerador.reduce((s, r) => s + r.valor, 0);
     if (!medidaRelativa()) return soma;
-    // O numerador cobre o escopo geografico e o recorte de produto da tela.
-    // Foi aqui que o total dizia 9,1%: as linhas cobriam todos os produtos e
-    // o denominador cobria uma secao so, porque uma categoria escolhida numa
-    // orientacao sobrevivia escondida na outra.
-    const { nivel, categoria } = escopoDeProduto();
     return aplicaDenominador(soma, denomDoEscopo(municipio, uf, ano),
-      cob(municipio ? { munis: [municipio] } : (uf ? { uf } : null),
-          categoria != null ? { nivel, categorias: [categoria] } : null));
+      cob(municipio ? { munis: [municipio] } : (uf ? { uf } : null), produtoDasLinhas));
   }
 
   // A frase do "sem denominador" sai do DADO, não de anos escritos na mão.
@@ -3963,7 +3959,12 @@
     const maxVal = top.length ? top[0].valor : 1;
 
     // Sobre o numerador, pelo mesmo motivo de renderRanking.
-    const yearTotal = totalDoEscopo(numerador, null, state.uf, state.year);
+    // Estas linhas sao de UMA categoria so (ver os chamadores): o total
+    // precisa dizer isso, senao ele divide um numerador de uma secao pelo
+    // mundo de todos os produtos.
+    const { nivel: nivelFiltro, categoria: catFiltro } = escopoDeProduto();
+    const yearTotal = totalDoEscopo(numerador, null, state.uf, state.year,
+      catFiltro != null ? { nivel: nivelFiltro, categorias: [catFiltro] } : null);
     document.getElementById("region-total-label").innerHTML =
       yearTotal != null ? t.ranking_product_total_prefix + "<b>" + fmtAbbrev(yearTotal) + "</b>" : "";
 
@@ -4385,8 +4386,13 @@
   // representa, e so existe quando as linhas sao produtos. Com ele, a fatia
   // mundial divide cada linha pelo mundo DAQUELE produto; sem ele (linhas que
   // sao paises), cai no recorte de produto da tela, como as outras medidas.
+  // `produtoDasLinhas`: o que o CONJUNTO de linhas cobre em produto. Na
+  // orientacao por Produtos elas sao todas as categorias do nivel, entao e
+  // null ("todos"); num ranking filtrado por uma categoria e aquela
+  // categoria. Vem de quem montou as linhas, nunca de reler o estado.
   function renderRankingProdutoRows(t, rows, shortLabelFor, fullLabelFor,
-                                    totalDasLinhas = false, chaveMundial = null) {
+                                    totalDasLinhas = false, chaveMundial = null,
+                                    produtoDasLinhas = null) {
     if (!denominadorPronto(RANKING_IDS.rows, mostrarRankingSemDenominador)) return;
     if (!rows.length) { mostrarRankingVazio(); return; }
 
@@ -4419,15 +4425,13 @@
       // o que reordenar.
       const den = denomDoEscopo(state.rankingScope, state.uf, state.year);
       if (!den) { mostrarRankingSemDenominador(); return; }
-      // Cada linha cobre o escopo geografico e o recorte de produto da tela.
-      // Na orientacao por Paises as linhas sao paises e o recorte de produto
-      // e o da tela; na fatia mundial isso faz a cobertura divergir quando ha
-      // filtro de produto por outra via, e o ponto unico recusa a divisao em
-      // vez de produzir o numero errado que a revisao achou aqui.
-      const { nivel, categoria } = escopoDeProduto();
+      // A cobertura vem de quem montou as linhas (ver produtoDasLinhas), e
+      // nao de reler o estado: na orientacao por Paises com a fatia mundial,
+      // as linhas cobrem todos os produtos e o denominador cobria o mundo de
+      // uma categoria so, e era isso que dava fatores de ate 133 vezes.
       const cobLinha = cob(
         state.rankingScope ? { munis: [state.rankingScope] } : (state.uf ? { uf: state.uf } : null),
-        categoria != null ? { nivel, categorias: [categoria] } : null);
+        produtoDasLinhas);
       rows = rows.map((r) => ({ ...r, valor: aplicaDenominador(r.valor, den, cobLinha) }));
     }
 
@@ -4441,7 +4445,8 @@
       document.getElementById("region-total-label").innerHTML =
         regionTotal != null ? t.region_total_prefix + "<b>" + fmtAbbrev(regionTotal) + "</b>" : "";
     } else {
-      const scopeTotal = totalDoEscopo(numerador, state.rankingScope, state.uf, state.year);
+      const scopeTotal = totalDoEscopo(numerador, state.rankingScope, state.uf, state.year,
+                                       produtoDasLinhas);
       document.getElementById("region-total-label").innerHTML =
         scopeTotal != null ? t.ranking_product_total_prefix + "<b>" + fmtAbbrev(scopeTotal) + "</b>" : "";
     }
