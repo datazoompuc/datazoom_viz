@@ -573,6 +573,39 @@ def casos_comex():
         "spark_difere_de": "Faixa/regiao sem recorte",
     })
 
+    # A faixa zerava no nível SH4 do Ranking, em VALOR e em QUILO, que já
+    # estão no ar: escopoDeProduto passou a devolver nivel "sh4" e
+    # scopeCompositionRows não conhece esse nível, cai em SEC e compara um
+    # código de quatro dígitos com nomes de seção. Com soja filtrada a faixa
+    # dizia "US$ 0" e o total ao lado dizia US$ 21,1 bi.
+    casos.append({
+        "nome": "Faixa/nivel SH4 nao zera",
+        "query": "lang=pt&view=ranking&rankagglevel=sh4&rankproduct=1201"
+                 "&medida=valor&year=2023",
+        "spark_difere_de": "Faixa/regiao sem recorte",
+    })
+    # O ranking SH4 em quilo mostrava o VALOR com rótulo de tonelada, porque
+    # sh4ScopeRows lia sempre a posição do valor na célula. A soja aparecia
+    # com "21,1 mi t", que são os dólares; o peso real é 40,2 mi t. E a ordem
+    # saía do valor: minério de ferro pesa quatro vezes mais e vinha abaixo.
+    casos.append({
+        "nome": "SH4/quilo mostra quilo, e na ordem do peso",
+        "query": "lang=pt&view=ranking&rankorientation=produto"
+                 "&rankprodutolevel=sh4&medida=kg&year=2023",
+        "linhas_contem": ["2.Soja, mesmo triturada40,2 mi t"],
+    })
+    # Seleção sem dado na categoria filtrada vale zero, não a região: o
+    # numerador caía para a região e o denominador continuava somando os
+    # municípios escolhidos. Sorriso, que não exporta minerais, aparecia com
+    # US$ 140,4 mil por habitante, a região dividida pela população dele.
+    # PENDENTE: falta um caso para "seleção sem dado na categoria vale zero"
+    # (Sorriso com produtos minerais). As duas tentativas não serviram:
+    # `spark_subcaminhos` não distingue o defeito, e o par com e sem seleção
+    # cai numa guarda do próprio harness, porque com essa combinação o
+    # gráfico do Explorar fica vazio e o eixo degenera. O conserto está
+    # conferido na mão (faixa US$ 0 em 2022, contra US$ 140,4 mil antes),
+    # mas sem caso que falhe com o defeito de volta ele não está testado.
+
     # A fatia mundial (#289) divide por PRODUTO, não por lugar, e no ranking
     # por produto o denominador deixa de ser constante. Isso muda a ordem, e
     # esta asserção atravessa duas linhas de propósito: sem a reordenação a

@@ -4005,8 +4005,17 @@
   // same pass (each of its own code+ano pairs is already unique, so
   // summing is a no-op there) rather than a separate branch.
   function sh4ScopeRows(uf, municipio) {
-    const sums = new Map(); // "code|ano" -> valor
-    for (const [produtoIdx, municipioIdx, ano, valor] of productRanking.cells) {
+    const sums = new Map(); // "code|ano" -> valor NA MEDIDA CORRENTE
+    // A celula e [produtoIdx, municipioIdx, ano, valor, kg] e esta funcao lia
+    // sempre a posicao do valor, em qualquer medida. Em quilo a soja saia com
+    // "21,1 mi t", que e o numero de DOLARES com rotulo de tonelada (o peso
+    // real e 40,2 mi t), e a ordem vinha do valor: minerio de ferro, que pesa
+    // quatro vezes mais que a soja, aparecia abaixo dela. Mesmo defeito que a
+    // faixa de anos tinha antes da #281.
+    const pos = posMedida();
+    for (const celula of productRanking.cells) {
+      const [produtoIdx, municipioIdx, ano] = celula;
+      const valor = celula[pos];
       const m = productRanking.municipios[municipioIdx];
       if (municipio) {
         if (m !== municipio) continue;
@@ -5920,15 +5929,20 @@
 
   // A soma da selecao do Explorar, ou null quando nao da para montar (nada
   // escolhido, ou um nivel de carga tardia que ainda nao chegou).
-  function somaDaSelecaoDoExplorar() {
+  // A soma da selecao do Explorar, com a COBERTURA dela, ou null quando nao
+  // da para montar (nada escolhido, nivel de carga tardia que ainda nao
+  // chegou, ou a selecao sem dado nenhum na categoria filtrada). Devolver
+  // null faz a faixa cair para o recorte, e a cobertura cai junto.
+  function somaDaSelecaoDoExplorar(campo) {
     const porProduto = state.exploreOrientation !== "municipio";
     const escolhidos = porProduto ? state.exploreProdutos : state.exploreMunis;
     if (!escolhidos.length) return null;
 
     let fonte = null;
+    let nivel = null;
     if (!porProduto) fonte = exploreDataSource();
     else {
-      const nivel = nivelCategoria(state.exploreOrientation, state.exploreProdutoLevel);
+      nivel = nivelCategoria(state.exploreOrientation, state.exploreProdutoLevel);
       // "pais" e um arquivo de 5 MB de carga tardia: a faixa nao o pede.
       if (!isLazyLevel(nivel) || compositionIndexFor(nivel)) {
         fonte = categoryRowsToProdutoMap(
@@ -5943,55 +5957,97 @@
       if (!anos) continue;
       for (const [ano, v] of anos) if (v != null) porAno.set(ano, (porAno.get(ano) || 0) + v);
     }
-    if (!porAno.size) return null;
-    return regionTotals.map((r) => ({ year: r.ano, bruto: porAno.get(r.ano) || 0 }));
+    // Selecao sem dado NENHUM na categoria filtrada nao e motivo para cair
+    // para o recorte: a selecao E o recorte, e a resposta honesta e zero.
+    // Cair mostraria a curva da regiao enquanto a pessoa tem um municipio
+    // escolhido, e quem olha le como se fosse a fatia dele: Sorriso com
+    // "produtos minerais" dava uma faixa com forma e um tooltip de US$ 583,
+    // que e a regiao dividida pela populacao da regiao.
+    //
+    // `porAno` vazio vira serie de zeros, com a cobertura da selecao. O
+    // grafico ao lado tambem esta vazio, entao a faixa concorda com ele.
+
+    return {
+      serie: regionTotals.map((r) => ({ year: r.ano, bruto: porAno.get(r.ano) || 0 })),
+      // Orientacao por municipio: o numerador sao os municipios escolhidos, e
+      // a categoria da tela, se houver, ja esta aplicada dentro de
+      // exploreDataSource(). Orientacao por produto: o numerador sao as
+      // categorias escolhidas, e o denominador mundial tem que ser a soma do
+      // mundo DELAS, nao o mundo inteiro.
+      munis: porProduto ? null : escolhidos.slice(),
+      scope: state.exploreScope, uf: state.uf,
+      nivel: porProduto ? nivel : (state.exploreCategory != null ? state.exploreAggLevel : null),
+      categorias: porProduto ? escolhidos.slice()
+        : (state.exploreCategory != null ? [state.exploreCategory] : null)
+    };
   }
 
-  // Quais municipios o numerador da faixa cobre. `null` quer dizer "o
-  // escopo" (um municipio, um estado ou a regiao), e ai o denominador de
-  // lugar sai de denomDoEscopo. Uma LISTA quer dizer que o numerador e a soma
-  // de municipios escolhidos, e ai o denominador tem que somar os mesmos:
-  // dividir cinco municipios pela populacao da regiao inteira e o mesmo erro
-  // de cobertura que ja apareceu duas vezes neste arquivo.
-  function municipiosDaFaixa() {
-    if (state.view !== "explore") return null;
-    if (state.exploreOrientation !== "municipio") return null;
-    return state.exploreMunis.length ? state.exploreMunis : null;
-  }
-
-  // A serie que a faixa de anos desenha.
+  // A fonte da faixa: a serie E a COBERTURA dela, decididas juntas.
   //
-  // Ela mostrava sempre o total da regiao, mesmo com um estado filtrado ou
-  // uma categoria escolhida. Desde a issue #286 ela segue o recorte, como no
-  // CEMPRE: estado, municipio em escopo e categoria de produto.
+  // Elas decidiam separado, e as duas vezes que isso aconteceu a faixa
+  // dividiu uma coisa por outra. No Explorar, quando a selecao nao tinha dado
+  // na categoria escolhida, o numerador caia para a regiao e o denominador
+  // continuava somando os municipios selecionados: Sorriso, que nao exporta
+  // produtos minerais, aparecia com US$ 140,4 mil por habitante, que e a
+  // regiao inteira dividida pela populacao dele.
   //
-  // NAO segue o filtro de pais. Ele so existe no Ranking e o cruzamento e um
-  // arquivo de 5 MB de carga tardia: fazer o seletor de ano depender dele
-  // poria a faixa esperando um download que a tela nao pediu.
+  // Agora quem cai no numerador cai no denominador junto, porque e o mesmo
+  // objeto que diz as duas coisas. Os campos de cobertura descrevem
+  // exatamente o conjunto que `serie` somou:
   //
-  // Quando varias linhas estao selecionadas (cinco municipios no Explorar),
-  // a faixa mostra a SOMA delas, e o denominador soma os mesmos (ver
-  // municipiosDaFaixa). Ela continua sendo uma curva so, estavel em forma, e
-  // representa "o que esta na tela" sem virar um segundo grafico.
-  function serieDaFaixa(campo, comControle) {
-    const regiao = () => regionTotals.map((r) => ({ year: r.ano, bruto: r[campo] }));
+  //   munis       lista de municipios somados, ou null para "o escopo"
+  //   scope/uf    o escopo geografico, quando munis e null
+  //   nivel       o nivel das categorias somadas, se houver
+  //   categorias  as categorias somadas, ou null para "todos os produtos"
+  function fonteDaFaixa(campo, comControle) {
+    const regiao = () => ({
+      serie: regionTotals.map((r) => ({ year: r.ano, bruto: r[campo] })),
+      munis: null, scope: null, uf: null, nivel: null, categorias: null
+    });
     // No Mapa a faixa mostra o valor absoluto da regiao (ver renderSparkline),
     // e as linhas de composicao vem projetadas na medida corrente, que ali nao
     // e a que a faixa desenha. Entao o Mapa fica no caminho da regiao.
     if (!comControle) return regiao();
 
     // No Explorar o recorte e uma SELECAO de varias linhas, e a faixa mostra
-    // a SOMA delas: continua sendo uma curva so, estavel em forma, e
-    // representa o que esta no grafico ao lado. As fontes sao as mesmas que o
-    // grafico usa, e vem sem dividir, que e o que esta funcao precisa.
+    // a SOMA delas. As fontes sao as mesmas que o grafico usa, e vem sem
+    // dividir, que e o que esta funcao precisa.
     if (state.view === "explore") {
-      const serie = somaDaSelecaoDoExplorar();
-      if (serie) return serie;
+      const daSelecao = somaDaSelecaoDoExplorar(campo);
+      if (daSelecao) return daSelecao;
     }
 
     const scope = escopoGeograficoDaTela();
     const { nivel, categoria } = escopoDeProduto();
     if (!scope && !state.uf && categoria == null) return regiao();
+
+    const cobertura = {
+      munis: null, scope, uf: state.uf,
+      nivel: categoria != null ? nivel : null,
+      categorias: categoria != null ? [categoria] : null
+    };
+    const daSoma = (porAno) => ({
+      // Ano sem linha no recorte e zero de verdade: o recorte nao exportou
+      // naquele ano. Nao confundir com ano sem denominador.
+      serie: regionTotals.map((r) => ({ year: r.ano, bruto: porAno.get(r.ano) || 0 })),
+      ...cobertura
+    });
+
+    // SH4 nao sai de scopeCompositionRows: compositionIndexFor so conhece
+    // sec, sh2 e pais, e cai em sec. O filtro comparava um codigo de quatro
+    // digitos com nomes de secao, nao casava nada, e a faixa zerava em TODOS
+    // os anos, em valor e em quilo: no Ranking filtrado por soja ela dizia
+    // "US$ 0" com "US$ 21,1 bi" escrito ao lado.
+    if (cobertura.nivel === "sh4") {
+      // Ainda carregando: cai para a regiao, e a cobertura cai junto.
+      if (!productRanking) return regiao();
+      const porAno = new Map();
+      for (const r of sh4ScopeRows(state.uf, scope)) {
+        if (r.code !== categoria) continue;
+        porAno.set(r.ano, (porAno.get(r.ano) || 0) + r.valor);
+      }
+      return daSoma(porAno);
+    }
 
     const nivelDasLinhas = categoria != null ? nivel : "sec";
     // Nivel de carga tardia que ainda nao chegou: a faixa fica na regiao ate
@@ -6005,9 +6061,7 @@
       if (categoria != null && r.produto !== categoria) continue;
       porAno.set(r.ano, (porAno.get(r.ano) || 0) + r.valor);
     }
-    // Ano sem linha no recorte e zero de verdade: o recorte nao exportou
-    // naquele ano. Nao confundir com ano sem denominador, tratado abaixo.
-    return regionTotals.map((r) => ({ year: r.ano, bruto: porAno.get(r.ano) || 0 }));
+    return daSoma(porAno);
   }
 
   function renderSparkline() {
@@ -6018,7 +6072,7 @@
     // curva absoluta, que não é a mesma coisa — a população da região cresceu
     // 39% na série, então por habitante a subida é bem menos íngreme.
     //
-    // O ESCOPO segue o recorte da tela desde a issue #286 (ver serieDaFaixa),
+    // O ESCOPO segue o recorte da tela desde a issue #286 (ver fonteDaFaixa),
     // e o denominador segue junto. Antes a faixa era sempre a região inteira,
     // com o argumento de que ela é o seletor de ano e não um gráfico do
     // recorte; o Bergallo pediu o comportamento do CEMPRE.
@@ -6036,31 +6090,40 @@
     // mundo de uma secao so, porque o numerador era a regiao e o denominador
     // ja era a categoria. Numero plausivel e errado, e o desenho nao
     // denunciava, so mudava de forma.
+    // O denominador le a COBERTURA que a fonte declarou, e nao o estado da
+    // tela: e isso que impede numerador e denominador de cobrirem coisas
+    // diferentes. Se a fonte caiu para a regiao, a cobertura caiu junto.
+    const fonte = fonteDaFaixa(campo, comControle);
     const denomDaFaixa = (ano) => {
       if (!comControle) return null;
       if (state.medida === "mundial") {
-        // A fatia mundial divide por produto, e o numerador da faixa cabe
-        // dentro do mundo escolhido em qualquer dos casos: uma soma de
-        // municipios ou de categorias continua sendo um subconjunto dele.
-        const { nivel, categoria } = escopoDeProduto();
-        return denomMundial(nivel, categoria, ano);
-      }
-      const munis = municipiosDaFaixa();
-      if (munis) {
-        // A soma dos denominadores dos MESMOS municipios que o numerador
-        // somou. Um sem denominador invalida a soma inteira, porque somar os
-        // outros daria uma razao com cobertura menor embaixo do que em cima.
+        if (!fonte.categorias) return denomMundial(null, null, ano);
+        // Varias categorias somadas em cima pedem a soma dos mundos delas
+        // embaixo. Dividir pelo mundo INTEIRO daria um numero menor com o
+        // mesmo rotulo, e a faixa ficaria em outra escala que o grafico.
         let soma = 0;
-        for (const m of munis) {
+        for (const c of fonte.categorias) {
+          const v = denomMundial(fonte.nivel, c, ano);
+          if (!v) return null;
+          soma += v;
+        }
+        return soma;
+      }
+      if (fonte.munis) {
+        // A soma dos denominadores dos MESMOS municipios que o numerador
+        // somou. Um sem denominador invalida a soma inteira: somar os outros
+        // daria uma razao com cobertura menor embaixo do que em cima.
+        let soma = 0;
+        for (const m of fonte.munis) {
           const v = denomDe(m, ano);
           if (!v) return null;
           soma += v;
         }
         return soma;
       }
-      return denomDoEscopo(escopoGeograficoDaTela(), state.uf, ano);
+      return denomDoEscopo(fonte.scope, fonte.uf, ano);
     };
-    sparkSeries = serieDaFaixa(campo, comControle).map((p) => ({
+    sparkSeries = fonte.serie.map((p) => ({
       year: p.year,
       value: relativa ? aplicaDenominador(p.bruto, denomDaFaixa(p.year)) : p.bruto,
     }));
