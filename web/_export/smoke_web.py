@@ -52,12 +52,32 @@ Além de `nome` e `query`, que todo caso tem:
                         legenda e cabeçalhos já somam nove elementos)
     linhas_contem       pedaços de texto que têm que aparecer nas linhas,
                         inclusive na frase de tela vazia
+    total_contem        pedaço de texto que tem que aparecer no rótulo de
+                        total. Separado de `linhas_contem` porque linha certa
+                        com total errado é um estado que já aconteceu
     spark_subcaminhos   quantos trechos o traço da faixa de anos tem; mais de
                         um significa buraco, que é o certo onde falta
                         denominador
     spark_difere_de     nome de um caso anterior cujo traço TEM que ser
                         diferente deste; é o que pega medida que não chega
                         no desenho
+    spark_igual_a       o oposto: nome de um caso anterior cujo traço tem
+                        que ser IGUAL. Para onde a faixa NÃO deve seguir o
+                        recorte, como o Mapa
+    spark_nao_reta      True exige que o traço tenha altura variada. Faixa
+                        desenhada numa reta é o estado degenerado de
+                        maxV == minV: ela existe e não diz nada, e por
+                        diferir do traço da região passa por `spark_difere_de`
+    spark_reta          True exige o oposto: traço desenhado, com pelo menos
+                        dois pontos, todos na mesma altura. Para a seleção que
+                        não exportou nada, onde a faixa certa é o zero
+    eixo_zero           True quando a série certa é toda zero (conferido por
+                        fora): o eixo no piso é a resposta, e a guarda de eixo
+                        degenerado não vale para o caso
+    nao_vazio           True exige que a tela NÃO declare estado vazio. Sem
+                        isto, uma frase de vazio indevida dispensa as provas
+                        que a pegariam (piso de marcas, assinatura, eixo), e
+                        o Explorar quebrado em qualquer seleção passava 163/163
     cartoes_contem      pedaços de texto que têm que aparecer nos cartões de
                         Tendências, no formato "Nome = valor"
     eixo_cabe           True exige que nenhum rótulo do eixo Y saia do
@@ -70,6 +90,7 @@ saber que ela vale algo é o mesmo: volte o código ao defeito e confirme que o
 caso falha. Caso que não falha com o bug de volta não está testando nada.
 """
 
+import os
 import sys
 import re
 import urllib.request
@@ -166,7 +187,19 @@ SONDA_COMEX = """() => {
   // Ranking legitimamente vazio: a combinação de filtros não existe naquele
   // ano (ver mostrarRankingVazio no app.js). Não é "nada desenhado" — é o
   // app dizendo, com todas as letras, que não há o que mostrar.
-  const vazio = !!document.querySelector('#ranking-rows .rank-vazio');
+  // ERA so do Ranking, e por isso o harness reconhecia UMA tela dizendo "nao
+  // ha o que mostrar" e tratava as outras tres como defeito. Foi essa
+  // assimetria que impediu, desde a terceira revisao, escrever o caso da
+  // seleção sem dado do Explorar: a tela dizia a verdade e a `verifica_comex`
+  // reprovava por eixo degenerado.
+  //
+  // So o que esta VISIVEL. A frase de vazio fica no DOM quando se sai da tela
+  // (o painel so e escondido), e sem o filtro um percurso Explorar vazio ->
+  // Ranking marcava `vazio` com 15 linhas na tela, e as guardas que `vazio`
+  // desliga ficavam desligadas para a tela errada.
+  const vazio = [...document.querySelectorAll(
+    '#ranking-rows .rank-vazio, #change-rows .rank-vazio, '
+    + '#trends-grid .rank-vazio, #explore-vazio')].some(visivel);
   return {
     marcas: svg + html,
     topo: eixo.length ? eixo[0].t : null,
@@ -201,6 +234,7 @@ SONDA_COMEX = """() => {
     // por tamanho, e era justamente nele que o formato errava: por habitante
     // abaixo de US$ 1 virava "US$ 0", indistinguível de não ter exportado.
     linhas: [...document.querySelectorAll('#ranking-rows .rank-row, #change-rows .change-row, .rank-vazio')]
+      .filter(visivel)
       .map(e => e.textContent.replace(/\\s+/g, ' ').trim()).join(' | '),
     // A CONTAGEM de linhas, separada do piso de marcas. O piso não serve
     // aqui: uma Variação sem nenhuma linha ainda tem a legenda e os
@@ -210,6 +244,12 @@ SONDA_COMEX = """() => {
     // e contornavam o defeito sem saber.
     nLinhas: document.querySelectorAll(
       '#ranking-rows .rank-row, #change-rows .change-row').length,
+    // O rótulo de total, sozinho. Ele estava só dentro de `ranking`, colado
+    // na primeira linha, e por isso nenhum caso conseguia falar só dele. O
+    // denominador contaminado da #291 errava EXATAMENTE aqui: as linhas
+    // saíam certas, cada uma com o seu denominador, e só o total dividia a
+    // região inteira pelo mundo de uma seção.
+    totalRotulo: (document.getElementById('region-total-label') || {}).textContent || '',
     // Nome e valor de cada cartão de Tendências. O valor do cabeçalho tinha o
     // seu próprio buraco: o ano sem denominador só DESTA entidade chega como
     // null e o `|| 0` escrevia 0,0%. Nada em `marcas`, `ranking` ou `linhas`
@@ -523,6 +563,373 @@ def casos_comex():
             "links_resolvem": True,
         })
 
+    # A faixa de anos segue o recorte desde a #286. Ela mostrava sempre o
+    # total da região, e `spark_difere_de` é o jeito de exigir que ela mude:
+    # cada um destes tem que ter um traço DIFERENTE do caso sem recorte.
+    casos.append({
+        "nome": "Faixa/regiao sem recorte",
+        "query": "lang=pt&view=ranking&medida=valor&year=2023",
+    })
+    casos.append({
+        "nome": "Faixa/segue o estado",
+        "query": "lang=pt&view=ranking&medida=valor&year=2023&state=MT",
+        "spark_difere_de": "Faixa/regiao sem recorte",
+    })
+    casos.append({
+        "nome": "Faixa/segue a categoria",
+        "query": "lang=pt&view=ranking&medida=valor&year=2023"
+                 "&rankagglevel=sec&rankcategory=Produtos+do+reino+vegetal",
+        "spark_difere_de": "Faixa/regiao sem recorte",
+    })
+    # O Mapa é a exceção: lá a faixa fica na região em valor absoluto, porque
+    # não há controle de medida na tela. Mesmo com um estado filtrado.
+    casos.append({
+        "nome": "Faixa/o Mapa nao segue",
+        "query": "lang=pt&view=map&medida=valor&year=2023&state=MT",
+        "spark_igual_a": "Faixa/regiao sem recorte",
+    })
+
+    # No Explorar a faixa soma a SELEÇÃO, não o escopo: dois municípios dão
+    # US$ 4,3 bi em 2022 e a região dá US$ 64,2 bi, então o traço tem que
+    # diferir do caso sem recorte. E o denominador soma os MESMOS dois: por
+    # habitante dá US$ 14.003 (conferido no .rds), e dividir pela população
+    # da região daria duzentas vezes menos sem nada na tela denunciar.
+    casos.append({
+        "nome": "Faixa/soma a selecao do Explorar",
+        "query": "lang=pt&view=explore&medida=valor&year=2022"
+                 "&munis=Sorriso+-+MT%7CSinop+-+MT",
+        "spark_difere_de": "Faixa/regiao sem recorte",
+    })
+
+    # A faixa zerava no nível SH4 do Ranking, em VALOR e em QUILO, que já
+    # estão no ar: escopoDeProduto passou a devolver nivel "sh4" e
+    # scopeCompositionRows não conhece esse nível, cai em SEC e compara um
+    # código de quatro dígitos com nomes de seção. Com soja filtrada a faixa
+    # dizia "US$ 0" e o total ao lado dizia US$ 21,1 bi.
+    # `spark_difere_de` sozinho NAO testava este: com o defeito de volta a
+    # faixa fica RETA no zero (maxV == minV faz sparkYFor devolver SPARK_H / 2
+    # em todo ponto), e reta no zero tambem difere do traco da regiao, entao
+    # o caso passava feliz com o bug dentro. E o terceiro caso desta PR em que
+    # eu escolhi uma propriedade que o CONSERTO satisfaz sem conferir que o
+    # DEFEITO a viola. `spark_nao_reta` e o que o defeito viola.
+    casos.append({
+        "nome": "Faixa/nivel SH4 nao zera",
+        "query": "lang=pt&view=ranking&rankagglevel=sh4&rankproduct=1201"
+                 "&medida=valor&year=2023",
+        "spark_difere_de": "Faixa/regiao sem recorte",
+        "spark_nao_reta": True,
+    })
+    # O ranking SH4 em quilo mostrava o VALOR com rótulo de tonelada, porque
+    # sh4ScopeRows lia sempre a posição do valor na célula. A soja aparecia
+    # com "21,1 mi t", que são os dólares; o peso real é 40,2 mi t. E a ordem
+    # saía do valor: minério de ferro pesa quatro vezes mais e vinha abaixo.
+    casos.append({
+        "nome": "SH4/quilo mostra quilo, e na ordem do peso",
+        "query": "lang=pt&view=ranking&rankorientation=produto"
+                 "&rankprodutolevel=sh4&medida=kg&year=2023",
+        "linhas_contem": ["2.Soja, mesmo triturada40,2 mi t"],
+    })
+    # Seleção sem dado na categoria filtrada vale zero, não a região: o
+    # numerador caía para a região e o denominador continuava somando os
+    # municípios escolhidos. Sorriso, que não exporta minerais, aparecia com
+    # US$ 140,4 mil por habitante, a região dividida pela população dele.
+    # "Seleção sem dado na categoria vale zero": Sorriso não exportou
+    # "Produtos minerais" em NENHUM ano (conferido no .rds), então a faixa
+    # certa é reta no zero. Com o defeito de volta (o `return null` quando a
+    # soma fica vazia), ela cai para o recorte COM a categoria e desenha os
+    # minerais da Amazônia Legal inteira, que têm forma: `spark_reta` pega.
+    #
+    # A primeira versão deste caso usava `spark_difere_de` contra "Faixa/regiao
+    # sem recorte", escolhida pelo comentário antigo e não pelo defeito
+    # rodando, e passou com o defeito dentro: o recorte para onde ele cai é o
+    # da categoria, não o da região inteira, e os dois diferem.
+    #
+    # Este caso ficou pendente desde a terceira revisão por causa da guarda de
+    # eixo degenerado do próprio harness, não por falta de defeito: o Explorar
+    # não tinha estado vazio nenhum para declarar. Agora tem, e a sonda o
+    # reconhece.
+    casos.append({
+        "nome": "Explorar/selecao sem dado na categoria vale zero",
+        "query": "lang=pt&view=explore&medida=valor&year=2023"
+                 "&munis=Sorriso+-+MT&exploreagglevel=sec"
+                 "&explorecategory=Produtos+minerais",
+        "linhas_contem": ["Nada exportado com estes filtros, em nenhum ano"],
+        "spark_reta": True,
+    })
+
+    # O estado vazio não pode aparecer onde há dado. Os dois padrões: sem
+    # eles, trocar a condição do Explorar por `if (true)` passava 163/163.
+    casos.append({
+        "nome": "Explorar/padrao desenha",
+        "query": "lang=pt&view=explore&medida=valor&year=2023",
+        "nao_vazio": True,
+    })
+    # A frase de vazio fica no DOM ao sair da tela. Este percurso é o da
+    # revisão: sem o filtro de visibilidade na sonda, o Ranking com 15 linhas
+    # contava como vazio.
+    casos.append({
+        "nome": "Explorar vazio e depois Ranking nao conta como vazio",
+        "query": "lang=pt&view=explore&medida=valor&year=2023"
+                 "&munis=Sorriso+-+MT&exploreagglevel=sec"
+                 "&explorecategory=Produtos+minerais",
+        "passos": [("clique", "#view-ranking")],
+        "nao_vazio": True,
+    })
+    casos.append({
+        "nome": "Tendencias/padrao desenha",
+        "query": "lang=pt&view=trends&medida=valor&year=2023",
+        "nao_vazio": True,
+    })
+
+    # Peri Mirim exportou US$ 555.690 (SH4 3507, 2009 a 2016) com 0 kg
+    # declarado. Em quilo a resposta verdadeira é a reta no zero; a primeira
+    # versão do estado vazio decidia por `v > 0` e dizia "Nada exportado".
+    casos.append({
+        "nome": "Explorar/quilo zero declarado nao e falta de exportacao",
+        "query": "lang=pt&view=explore&medida=kg&year=2014&munis=Peri+Mirim+-+MA",
+        "nao_vazio": True,
+        "eixo_zero": True,
+    })
+
+    # "Transações especiais" não tem BACI em ano nenhum, e exportou US$ 178,9
+    # mi em 2012. Na orientação Produtos não há categoria em
+    # escopoDeProduto(), e o Explorar dizia "Nada exportado".
+    casos.append({
+        "nome": "Explorar/produto sem BACI nao vira nada exportado",
+        "query": "lang=pt&view=explore&medida=mundial&year=2012"
+                 "&exploreorientation=produto&exploreprodutolevel=sec"
+                 "&exploreprodutos=Transa%C3%A7%C3%B5es+especiais",
+        "linhas_contem": ["Sem comércio mundial do BACI para essa categoria."],
+    })
+
+    # Explorar e Tendências desenham a série inteira e decidiam o motivo pelo
+    # ano do slider: com ele em 2025 diziam "Sem comércio mundial do BACI
+    # para 2025", quando a causa é a categoria. Frase inteira, que separa os
+    # dois motivos.
+    casos.append({
+        "nome": "Explorar/motivo nao depende do ano do slider",
+        "query": "lang=pt&view=explore&medida=mundial&year=2025"
+                 "&munis=Manaus+-+AM&exploreagglevel=sec"
+                 "&explorecategory=Transa%C3%A7%C3%B5es+especiais",
+        "linhas_contem": ["Sem comércio mundial do BACI para essa categoria."],
+    })
+    casos.append({
+        "nome": "Tendencias/motivo nao depende do ano do slider",
+        "query": "lang=pt&view=trends&medida=mundial&year=2025"
+                 "&trendsagglevel=sec&trendscategory=Transa%C3%A7%C3%B5es+especiais",
+        "linhas_contem": ["Sem comércio mundial do BACI para essa categoria."],
+    })
+
+    # Tendências sem exportação nenhuma ficava com a grade vazia e muda: o
+    # Acre não exportou "Armas e munições" em ano nenhum (0 linhas no .rds).
+    # Link publicado antes da correção de grafia da fonte. Sem NOMES_ANTIGOS
+    # ele cai calado em "Animais vivos", com o título dizendo isso. A faixa
+    # do Ranking segue a categoria, então o link velho tem que desenhar a
+    # MESMA faixa da grafia nova; `nao_no_titulo` sozinho passaria com
+    # qualquer terceiro título.
+    SECAO_ALIMENTOS = ("+das+ind{}trias+alimentares%3B+Bebidas%2C"
+                       "+l%C3%ADquidos+alco%C3%B3licos+e+vinagres%3B+Tabaco+e+seus"
+                       "+suced%C3%A2neos+manufaturados")
+    casos.append({
+        "nome": "Secao alimentos pela grafia nova",
+        "query": "lang=pt&view=ranking&medida=valor&year=2023&rankagglevel=sec"
+                 "&rankcategory=Produtos" + SECAO_ALIMENTOS.format("%C3%BAs"),
+        "nao_no_titulo": "Animais vivos",
+    })
+    casos.append({
+        "nome": "Link com a grafia antiga da secao continua valendo",
+        "query": "lang=pt&view=ranking&medida=valor&year=2023&rankagglevel=sec"
+                 "&rankcategory=Produtos" + SECAO_ALIMENTOS.format("%C3%BA"),
+        "nao_no_titulo": "Animais vivos",
+        "spark_igual_a": "Secao alimentos pela grafia nova",
+        "normaliza_extra": {"rankcategory"},
+    })
+    casos.append({
+        "nome": "Tendencias/sem exportacao diz",
+        "query": "lang=pt&view=trends&medida=valor&year=2015&state=AC"
+                 "&trendsagglevel=sec"
+                 "&trendscategory=Armas+e+muni%C3%A7%C3%B5es%3B+suas+partes+e+acess%C3%B3rios",
+        "linhas_contem": ["Nada exportado com estes filtros, em nenhum ano da série."],
+    })
+
+    # Os dois buracos que a terceira revisão independente usou para entrar.
+    # Nenhum dos 149 casos anteriores cobria estas duas combinações, e os
+    # dois defeitos que elas pegam foram introduzidos por consertos.
+
+    # Escopo de município com medida relativa: a faixa sumia porque a
+    # precedência do escopo estava escrita duas vezes e uma delas esquecia
+    # `scope`. A checagem de cobertura recusava uma divisão legítima e o
+    # traço virava uma tira em branco, em 84 combinações.
+    casos.append({
+        "nome": "Faixa/escopo de municipio em medida relativa",
+        "query": "lang=pt&year=2022&view=ranking&medida=percapita"
+                 "&rankorientation=produto&rankscope=Sorriso+-+MT",
+        # `spark_difere_de` NAO basta aqui, e eu cai nessa: com o defeito a
+        # faixa fica VAZIA, e traco vazio tambem "difere" do da regiao, entao
+        # o caso passava feliz. `spark_subcaminhos` exige que ela tenha sido
+        # desenhada: dois trechos, porque a populacao comeca em 2001 e falta
+        # em 2023. Com a recusa indevida sao zero.
+        "spark_subcaminhos": 2,
+        "spark_difere_de": "Faixa/regiao sem recorte",
+        "total_contem": ["US$ 23,3 mil"],
+    })
+    # O MESMO escopo, agora na orientacao Municipios, onde o seletor dele sai
+    # da tela (aplicarOrientacao esconde `#ranking-by-produto-group` quando a
+    # orientacao e "municipio"). O escopo fica guardado no estado e continuava
+    # pilotando a faixa: ela mostrava Sorriso enquanto o total ao lado mostrava
+    # a regiao, e nada na tela nomeava Sorriso. Aqui a asserção é de IGUALDADE
+    # com a referencia da regiao, e nao `spark_difere_de`: com o defeito a
+    # faixa segue Sorriso e DIFERE, entao exigir diferenca passaria com o
+    # defeito de volta. Igualdade tambem recusa faixa vazia e faixa reta.
+    # Os BOTOES de medida, clicados. Toda a suite chegava na medida por
+    # `medida=` na query, e por isso ninguem notou que o botao "% do mundo"
+    # nao tem listener: sao quatro addEventListener para cinco botoes, e a
+    # medida que esta PR entrega so existia por URL. O grupo faz o trabalho
+    # do principio 3 la de cima (controle que nao faz nada tem que falhar):
+    # com o defeito, clicar em "% do mundo" deixa a assinatura IGUAL a do
+    # caso sem clique nenhum.
+    casos.append({
+        "nome": "Botao de medida/sem clicar",
+        "query": "lang=pt&view=ranking&year=2023",
+        "grupo": "botoes de medida",
+    })
+    for chave, rotulo, total in [
+        ("kg", "quilo", None),
+        ("percapita", "por habitante", None),
+        ("pib", "% do PIB", None),
+        # 64.303.217.133 / 22.958.882.317.274 = 0,28008%, conferido no .rds.
+        ("mundial", "% do mundo", "0,3%"),
+    ]:
+        caso = {
+            "nome": f"Botao de medida/{rotulo}",
+            "query": "lang=pt&view=ranking&year=2023",
+            "clique": f"#medida-{chave}",
+            "grupo": "botoes de medida",
+        }
+        if total:
+            caso["total_contem"] = [total]
+        casos.append(caso)
+
+    # O Ranking afirmava "Nada exportado com estes filtros, neste ano" para a
+    # secao sem denominador, e e falso: "Transacoes especiais" exportou
+    # US$ 178,9 mi em 2012, em 17 municipios (conferido no .rds). A Variacao
+    # ganhou a guarda e o Ranking nao, e o Ranking e a tela de abertura.
+    #
+    # A asserção prende a frase INTEIRA, e e ela que separa os dois defeitos
+    # que este caso cobre. Antes a tela dizia "Nada exportado com estes
+    # filtros, neste ano" (falso: a secao exportou). Depois da guarda, mas
+    # antes do conserto da frase, ela dizia "Sem comercio mundial do BACI para
+    # 2012. A serie vai de 1997 a 2024", recusando um ano que ela mesma dizia
+    # ter. Prender so o comeco da frase passaria nos DOIS estados errados.
+    #
+    # Os dois lados da bifurcacao ja tem caso e nao precisam de um novo:
+    # "Mundial/ano que o BACI nao alcanca" prende a frase de ANO inteira, e
+    # "Mundial/o denominador segue a categoria da tela" falha se esta frase
+    # aparecer onde a categoria TEM denominador.
+    casos.append({
+        "nome": "Mundial/Ranking nao diz 'nada exportado' sem denominador",
+        "query": "lang=pt&year=2012&view=ranking&medida=mundial"
+                 "&rankagglevel=sec&rankcategory=Transa%C3%A7%C3%B5es+especiais",
+        "linhas_contem": ["Sem comércio mundial do BACI para essa categoria."],
+    })
+    # O caso acima cobre o nivel de SECAO. Mas dos 194 pares (sh4, ano) que a
+    # Amazonia exporta sem denominador mundial dentro de 1997-2024, 193 estao
+    # no nivel SH4, e esse caminho e outro: `escopoDeProduto` le
+    # `rankingProduct` (codigo) e nao `rankingCategory` (nome), e o indice do
+    # mundo chaveia o SH4 por codigo. Testar so a secao deixaria 193 dos 194
+    # sem caso.
+    #
+    # 0308 e um dos 193 que o BACI nunca cobriu: nao e consequencia da retirada
+    # do 8524, e sim defeito que ja estava no ar. Antes da guarda o Ranking
+    # dizia "Nada exportado com estes filtros, neste ano" para ele.
+    casos.append({
+        "nome": "Mundial/SH4 sem denominador, dos que o BACI nunca cobriu",
+        "query": "lang=pt&year=2018&view=ranking&rankagglevel=sh4"
+                 "&rankproduct=0308&medida=mundial",
+        "linhas_contem": ["Sem comércio mundial do BACI para essa categoria."],
+    })
+    # E o par que o export passou a retirar: 8524 em 2024 dava fatia de 105,2%
+    # na primeira linha do ranking de produtos, porque o codigo saiu da
+    # nomenclatura do SH e o BACI encolheu para o residuo enquanto a COMEX
+    # seguiu reportando Manaus. Agora cai na mesma frase.
+    casos.append({
+        "nome": "Mundial/SH4 que o export retirou por passar de 100%",
+        "query": "lang=pt&year=2024&view=ranking&rankagglevel=sh4"
+                 "&rankproduct=8524&medida=mundial",
+        "linhas_contem": ["Sem comércio mundial do BACI para essa categoria."],
+    })
+
+    casos.append({
+        "nome": "Faixa/escopo escondido na orientacao Municipios",
+        "query": "lang=pt&year=2015&view=ranking&medida=percapita"
+                 "&rankorientation=municipio&rankscope=Sorriso+-+MT",
+        "spark_igual_a": "Sparkline/por habitante",
+    })
+    # Mesma coisa na Composicao, onde quem esconde e setCompositionOrientation
+    # (`#composition-by-produto-group` fica escondido fora da orientacao
+    # Produtos). A faixa dizia US$ 2,6 bi (Sorriso) enquanto o grafico
+    # empilhava a regiao inteira por estado, US$ 64,2 bi.
+    casos.append({
+        "nome": "Faixa/Composicao em Estado sem escopo",
+        "query": "lang=pt&view=composition&medida=valor&year=2022"
+                 "&comporientation=estado",
+    })
+    casos.append({
+        "nome": "Faixa/Composicao escopo escondido em Estado",
+        "query": "lang=pt&view=composition&medida=valor&year=2022"
+                 "&comporientation=estado&compscope=Sorriso+-+MT",
+        "spark_igual_a": "Faixa/Composicao em Estado sem escopo",
+    })
+    # Ranking de produtos com filtro de país na fatia mundial: as linhas
+    # caíam no denominador único e eram todas divididas pelo comércio
+    # mundial inteiro, com fatores de até 146 vezes, e a ordem vinha do
+    # valor absoluto. A asserção atravessa duas linhas porque prende as duas
+    # coisas: "Animais vivos" só fica em 2º na ordem da fatia.
+    casos.append({
+        "nome": "Mundial/ranking de produtos com filtro de pais",
+        "query": "lang=pt&year=2023&view=ranking&rankorientation=produto"
+                 "&rankprodutolevel=sec&rankpais=China&medida=mundial",
+        "linhas_contem": ["1.Produtos do reino vegetal2,0% | 2.Animais vivos"],
+    })
+
+    # A fatia mundial (#289) divide por PRODUTO, não por lugar, e no ranking
+    # por produto o denominador deixa de ser constante. Isso muda a ordem, e
+    # esta asserção atravessa duas linhas de propósito: sem a reordenação a
+    # segunda linha seria "Minérios de ferro", que é o 2º em valor absoluto e
+    # nem aparece no topo da fatia mundial. Corindo artificial é o 6º em valor
+    # e o 2º em fatia.
+    casos.append({
+        "nome": "Mundial/ranking por produto reordena",
+        "query": "lang=pt&view=ranking&rankorientation=produto"
+                 "&rankprodutolevel=sh4&medida=mundial&year=2023",
+        "linhas_contem": ["1.Soja, mesmo triturada22,3% | 2.Corindo"],
+    })
+    # Entidade que NÃO é produto: o denominador vem do recorte de categoria da
+    # tela, e não do escopo geográfico. Com reino vegetal selecionado, Sorriso
+    # é 0,378% do mundo daquela seção (conferido no .rds), não do mundo todo.
+    casos.append({
+        "nome": "Mundial/o denominador segue a categoria da tela",
+        "query": "lang=pt&view=ranking&medida=mundial&rankagglevel=sec"
+                 "&rankcategory=Produtos+do+reino+vegetal&year=2023",
+        "linhas_contem": ["1.Sorriso - MT0,4%"],
+    })
+    # O BACI para em 2024 e a COMEX vai até 2026.
+    casos.append({
+        "nome": "Mundial/ano que o BACI não alcança",
+        "query": "lang=pt&view=ranking&rankorientation=produto"
+                 "&rankprodutolevel=sh4&medida=mundial&year=2026",
+        "linhas_contem": ["Sem comércio mundial do BACI para 2026. "
+                          "A série vai de 1997 a 2024."],
+    })
+    # Porcentagem não leva prefixo de moeda: a tela mostrava "US$ 22,3" para
+    # 22,3% do mundo, porque quatro formatadores testavam só pelo "pib".
+    casos.append({
+        "nome": "Mundial/porcentagem sem prefixo de moeda",
+        "query": "lang=en&view=ranking&rankorientation=produto"
+                 "&rankprodutolevel=sh4&medida=mundial&year=2023",
+        "linhas_contem": ["1.Soya beans, whether or not broken22.3%"],
+    })
+
     # O Mapa abre em "todos os produtos" desde a issue #288. Antes abria na
     # compatibilidade florestal, com o primeiro botão apagado e o segundo
     # aceso. Um padrão é fácil de reverter sem querer num refactor, e nada
@@ -532,6 +939,51 @@ def casos_comex():
         "nome": "Mapa/abre em todos os produtos",
         "query": "lang=pt&view=map&year=2023",
         "nao_no_titulo": "compatível com a floresta",
+    })
+
+    # Os quatro achados da revisão independente da #291, todos com a mesma
+    # raiz: escopoDeProduto() adivinhava o recorte a partir de um par de
+    # campos que nem sempre era o par ativo da tela.
+
+    # No nível SH4 a escolha mora em `rankproduct`, não em `rankcategory`.
+    # Lendo o campo errado a soja caía no comércio mundial INTEIRO: o total
+    # dizia 0,092% em vez de 22,3%, fator de 242. Os dois casos abaixo pedem
+    # o MESMO número pelos dois caminhos, e é essa igualdade que pega o erro.
+    casos.append({
+        "nome": "Mundial/soja por produto",
+        "query": "lang=pt&view=ranking&rankorientation=produto"
+                 "&rankprodutolevel=sh4&medida=mundial&year=2023",
+        "linhas_contem": ["1.Soja, mesmo triturada22,3%"],
+    })
+    casos.append({
+        "nome": "Mundial/soja pelo filtro de SH4 da outra orientacao",
+        "query": "lang=pt&view=ranking&medida=mundial&year=2023"
+                 "&rankagglevel=sh4&rankproduct=1201",
+        "linhas_contem": ["1.Sorriso - MT1,5%"],
+    })
+    # Categoria escolhida na orientação Municípios sobrevive no estado quando
+    # a orientação vira Produtos, e o seletor sai da tela. Lê-la ali dava um
+    # total de 9,1%, a região inteira dividida pelo mundo de uma seção só.
+    casos.append({
+        "nome": "Mundial/categoria fora da tela nao contamina",
+        "query": "lang=pt&view=ranking&rankorientation=produto&medida=mundial"
+                 "&year=2023&rankagglevel=sec&rankcategory=Produtos+do+reino+vegetal",
+        "linhas_contem": ["1.Produtos do reino vegetal4,2%"],
+        # O total é o que erra aqui: as linhas têm cada uma o seu denominador
+        # e saem certas mesmo com a contaminação. Com ela, o total diz 9,1%,
+        # a região inteira sobre o mundo do reino vegetal.
+        "total_contem": ["0,3%"],
+    })
+    # A orientação Países não tem denominador: o BACI publica o mundo por
+    # produto. Antes de ser explícito, cada tela falhava calada e diferente,
+    # e o Explorar chegava a desenhar cinco traços retos em 0,0%. Agora a
+    # medida cai para Valor com motivo PRÓPRIO, diferente do da Composição.
+    casos.append({
+        "nome": "Mundial/Paises cai para valor com o motivo certo",
+        "query": "lang=pt&view=ranking&rankorientation=pais&medida=mundial&year=2023",
+        "normaliza_extra": {"medida"},
+        "aviso_comeca": "A medida voltou para Valor: a fatia é do mundo de um produto",
+        "linhas_contem": ["1.ChinaUS$ 27,5 bi"],
     })
 
     # A ressalva do % do PIB não estava fixada em lugar nenhum, e é o texto
@@ -636,7 +1088,10 @@ def casos_comex():
 
 
 def verifica_comex(r):
-    if r["topo"]:
+    # Eixo degenerado e defeito SE a tela deveria ter desenhado. Quando o app
+    # diz, com todas as letras, que nao ha o que mostrar, o eixo baixo e
+    # consequencia e nao sintoma.
+    if r["topo"] and not r.get("vazio"):
         v = parse_valor(r["topo"])
         if v is not None and v < PISO_EIXO:
             return (f"eixo degenerado: topo {r['topo']!r} = {v:g}, abaixo do piso "
@@ -822,6 +1277,15 @@ def roda_app(pagina, base, app, cfg, falhas):
                 continue
         if caso.get("clique"):
             pagina.click(caso["clique"])
+            # A MESMA espera que `passos` faz abaixo, e pelo mesmo motivo. Sem
+            # ela a sonda le o DOM antes do render terminar, e os casos que
+            # clicam numa medida relativa leem o estado de "carregando": o
+            # denominadores.json e buscado sob demanda, no primeiro render com
+            # medida relativa, e o clique e que dispara a busca. Localmente
+            # passava porque servir arquivo local e rapido; no CI seria cara e
+            # coroa. A assimetria entre `clique` e `passos` era armadilha para
+            # qualquer caso futuro, nao so para os destes cinco botoes.
+            pagina.wait_for_timeout(1200)
         # Sequência de interações. A `query` sozinha só alcança estados que a
         # URL sabe descrever, e há bugs que só existem no CAMINHO até um
         # estado: desabilitar um controle impede criar uma combinação, não
@@ -919,6 +1383,15 @@ def roda_app(pagina, base, app, cfg, falhas):
                                    f"link {href!r} respondeu {codigo}", url))
 
         # `linhas_minimo`: quantas linhas a tela precisa ter desenhado.
+        # `total_contem`: o rótulo de total, que tem denominador próprio e
+        # pode errar sozinho.
+        faltando_total = [p for p in caso.get("total_contem", [])
+                          if p not in r.get("totalRotulo", "")]
+        if faltando_total:
+            falhas.append((f"{app}/{nome}", "não achei no total "
+                           f"{r.get('totalRotulo','')!r}: "
+                           + ", ".join(repr(p) for p in faltando_total), url))
+
         # `cartoes_contem`: o cabeçalho de UM cartão de Tendências. O ano que
         # falta só para aquela entidade tem que dar traço, não zero.
         faltando_cartao = [p for p in caso.get("cartoes_contem", [])
@@ -953,6 +1426,40 @@ def roda_app(pagina, base, app, cfg, falhas):
                                f"{caso['spark_subcaminhos']}", url))
                 continue
 
+        # `spark_nao_reta`: a faixa pode estar desenhada e ainda assim nao
+        # dizer nada, quando todos os pontos caem na mesma altura.
+        if caso.get("spark_nao_reta"):
+            alturas = set(re.findall(r",(-?[\d.]+)", r.get("spark", "")))
+            if len(alturas) < 2:
+                falhas.append((f"{app}/{nome}",
+                               f"a faixa de anos saiu reta ({len(alturas)} altura(s) "
+                               "distinta(s)): desenhada e sem dizer nada", url))
+                continue
+
+        # `spark_reta`: o oposto, para quando o certo e uma faixa reta (a
+        # selecao que nao exportou nada fica no zero). Exige traço DESENHADO,
+        # com pelo menos dois pontos: "nada desenhado" tambem tem menos de
+        # duas alturas, e passaria por vacuidade.
+        if caso.get("nao_vazio") and r.get("vazio"):
+            falhas.append((f"{app}/{nome}",
+                           "a tela declarou estado vazio onde há o que desenhar: "
+                           + (r.get("linhas") or "")[:120], url))
+            continue
+
+        if caso.get("spark_reta"):
+            spark = r.get("spark", "")
+            pontos = re.findall(r",(-?[\d.]+)", spark)
+            if len(pontos) < 2:
+                falhas.append((f"{app}/{nome}",
+                               f"a faixa de anos nao foi desenhada ({len(pontos)} ponto(s)): "
+                               "esperado um traço reto", url))
+                continue
+            if len(set(pontos)) != 1:
+                falhas.append((f"{app}/{nome}",
+                               f"a faixa de anos tem {len(set(pontos))} alturas: "
+                               "esperado um traço reto", url))
+                continue
+
         # `spark_difere_de`: o nome de um caso anterior cujo traço TEM que ser
         # diferente deste. É o que pega a medida que não chega na faixa.
         outro = caso.get("spark_difere_de")
@@ -965,6 +1472,20 @@ def roda_app(pagina, base, app, cfg, falhas):
                                f"a faixa de anos desenhou o mesmo traço de {outro!r}: "
                                "a medida não chegou nela", url))
                 continue
+
+        # `spark_igual_a`: o oposto. Onde a faixa NAO deve seguir o recorte,
+        # exigir que ela siga é tão importante quanto: sem isto, estender o
+        # recorte ao Mapa passaria despercebido.
+        mesmo = caso.get("spark_igual_a")
+        if mesmo:
+            if mesmo not in sparks:
+                raise ValueError(f"{nome}: spark_igual_a aponta para {mesmo!r}, "
+                                 "que não rodou antes neste app")
+            if sparks[mesmo] != r.get("spark", ""):
+                falhas.append((f"{app}/{nome}",
+                               f"a faixa de anos desenhou traço diferente de {mesmo!r}, "
+                               "e aqui ela não deveria seguir o recorte", url))
+                continue
         sparks[nome] = r.get("spark", "")
 
         # `linhas_contem`: pedaços de texto que têm que aparecer nas linhas.
@@ -975,7 +1496,11 @@ def roda_app(pagina, base, app, cfg, falhas):
                            + "; ".join(repr(p) for p in faltou), url))
             continue
 
-        problema = cfg["verifica"](r)
+        # `eixo_zero`: o caso declara que a série CERTA é toda zero, conferido
+        # por fora. Aí o eixo no piso é a resposta, e não o sintoma de soma NaN
+        # que a guarda procura. Só desliga essa guarda; `nao_vazio` continua
+        # exigindo que a tela desenhe.
+        problema = None if caso.get("eixo_zero") else cfg["verifica"](r)
         if problema:
             falhas.append((f"{app}/{nome}", problema, url))
             continue
@@ -1012,7 +1537,13 @@ def main():
     total = 0
 
     with sync_playwright() as p:
-        nav = p.chromium.launch()
+        # O modulo do playwright fixa o build do Chromium que ele espera, e
+        # uma atualizacao do modulo sem `playwright install` deixa o build
+        # antigo faltando com o novo ja no disco. SMOKE_CHROME aponta para o
+        # binario que existe, sem baixar nada. Vazio: comportamento padrao,
+        # que e o do CI.
+        exe = os.environ.get("SMOKE_CHROME") or None
+        nav = p.chromium.launch(executable_path=exe)
         for app in presentes:
             cfg = APPS[app]
             total += len(cfg["casos"]())

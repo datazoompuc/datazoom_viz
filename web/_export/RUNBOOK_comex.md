@@ -20,8 +20,12 @@ Quem faz isso não precisa saber JavaScript. São um ou dois comandos de R e um
 R instalado, e estes pacotes:
 
 ```r
-install.packages(c("dplyr", "tidyr", "jsonlite", "sf"))
+install.packages(c("dplyr", "tidyr", "jsonlite", "stringi", "sf"))
 ```
+
+O `stringi` ordena os nomes em pt_BR independente do locale da máquina: as
+células dos JSON guardam a posição do nome, então ordem diferente renumeraria
+tudo sem mudar um dado.
 
 O `sf` só é necessário para o script do mapa (passo 2b) e é o mais chato de
 instalar, porque depende de bibliotecas de sistema (GDAL, GEOS, PROJ). Se você

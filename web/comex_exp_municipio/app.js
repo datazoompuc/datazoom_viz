@@ -128,6 +128,7 @@
       label_ranking_pais_nivel: "Filtrar por produto",
       label_ranking_pais_categoria: "Categoria",
       ranking_vazio: "Nada exportado com estes filtros, neste ano.",
+      sem_dado_na_serie: "Nada exportado com estes filtros, em nenhum ano da série.",
       label_ranking_pais_sh4: "País de destino (indisponível em SH4)",
       ranking_pais_all: "Todos os países",
       agg_level_sh4_sem_pais: "Produto específico (SH4) — sem filtro de país",
@@ -154,17 +155,26 @@
       medida_kg: "Quantidade",
       medida_percapita: "Por habitante",
       medida_pib: "% do PIB",
+      medida_mundial: "% do mundo",
       unit_pib: "% do PIB municipal",
       unit_pp: "p.p.",
       medida_pib_ressalva: "Passar de 100% acontece: exportação é valor bruto, PIB é valor adicionado. E cada exportação conta na sede do exportador, não onde se produziu.",
       unit_percapita: "US$ por habitante",
+      unit_mundial: "% das exportações mundiais",
+      medida_mundial_ressalva: "Fatia da Amazônia Legal nas exportações mundiais do que está selecionado, pelo BACI/CEPII. A exportação conta na sede do exportador, não onde se produziu.",
       medida_relativa_indisponivel: "Não dá na Composição: ela empilha os estados até o total da região, e cada estado seria dividido por um número diferente.",
       medida_relativa_caiu: "A medida voltou para Valor: a Composição empilha os estados até o total da região, e cada estado seria dividido por um número diferente.",
+      medida_mundial_caiu_pais: "A medida voltou para Valor: a fatia é do mundo de um produto, e o BACI não publica um total mundial por país de destino.",
+      medida_mundial_sem_pais: "Não dá por Países: a fatia é do mundo de um produto, e o BACI não publica um total mundial por país de destino.",
       medida_sem_denominador: "Sem {serie} para {ano}. A série vai de {de} a {ate}{buracos}.",
+      medida_sem_denominador_categoria: "Sem {serie} para essa categoria.",
+      medida_sem_denominador_anos: "Os anos com exportação ficam fora da série de {serie}, que vai de {de} a {ate}.",
+      medida_sem_denominador_dados: "Sem {serie} nestes dados.",
       denom_buracos: ", sem {anos}",
       denom_esse_ano: "esse ano",
       denom_serie_percapita: "população do IBGE",
       denom_serie_pib: "PIB municipal do IBGE",
+      denom_serie_mundial: "comércio mundial do BACI",
       medida_par_ajustado: "A comparação foi para {a} → {b}, a faixa que a série cobre.",
       medida_ano_ajustado: "O ano foi para {novo}, porque {antigo} está fora da série.",
       medida_hint_produto: "Somar quilos de produtos diferentes compara peso, não importância econômica",
@@ -321,6 +331,7 @@
       label_ranking_pais_nivel: "Filter by product",
       label_ranking_pais_categoria: "Category",
       ranking_vazio: "Nothing exported under these filters, in this year.",
+      sem_dado_na_serie: "Nothing exported under these filters, in any year of the series.",
       label_ranking_pais_sh4: "Destination country (not available at HS4)",
       ranking_pais_all: "All countries",
       agg_level_sh4_sem_pais: "Specific product (HS4) — no country filter",
@@ -347,17 +358,26 @@
       medida_kg: "Quantity",
       medida_percapita: "Per capita",
       medida_pib: "% of GDP",
+      medida_mundial: "% of world",
       unit_pib: "% of municipal GDP",
       unit_pp: "pp",
       medida_pib_ressalva: "Above 100% happens: exports are gross value, GDP is value added. And each export counts at the exporter's head office, not where the goods were made.",
       unit_percapita: "US$ per inhabitant",
+      unit_mundial: "% of world exports",
+      medida_mundial_ressalva: "The Legal Amazon's share of world exports of whatever is selected, from BACI/CEPII. Exports count at the exporter's head office, not where the goods were made.",
       medida_relativa_indisponivel: "Not available in Composition: it stacks the states up to the region total, and each state would be divided by a different number.",
       medida_relativa_caiu: "The measure went back to Value: Composition stacks the states up to the region total, and each state would be divided by a different number.",
+      medida_mundial_caiu_pais: "The measure went back to Value: the share is of the world of a product, and BACI publishes no world total per destination country.",
+      medida_mundial_sem_pais: "Not available by Country: the share is of the world of a product, and BACI publishes no world total per destination country.",
       medida_sem_denominador: "No {serie} for {ano}. The series runs from {de} to {ate}{buracos}.",
+      medida_sem_denominador_categoria: "No {serie} for that category.",
+      medida_sem_denominador_anos: "The years with exports fall outside the {serie} series, which runs from {de} to {ate}.",
+      medida_sem_denominador_dados: "No {serie} in this data.",
       denom_buracos: ", except {anos}",
       denom_esse_ano: "that year",
       denom_serie_percapita: "IBGE population",
       denom_serie_pib: "IBGE municipal GDP",
+      denom_serie_mundial: "BACI world trade",
       medida_par_ajustado: "The comparison moved to {a} → {b}, the range the series covers.",
       medida_ano_ajustado: "Year moved to {novo}, because {antigo} is outside the series.",
       medida_hint_produto: "Adding up kilos across different products compares weight, not economic importance",
@@ -439,7 +459,7 @@
   // por carga): no máximo reconstrói os índices derivados do que já está em
   // memória, e entre as três que compartilham a projeção em dólar não
   // reconstrói nem isso.
-  const MEDIDAS = ["valor", "kg", "percapita", "pib"];
+  const MEDIDAS = ["valor", "kg", "percapita", "pib", "mundial"];
 
   // "percapita" NAO e projetada na origem, ao contrario de valor e kg, e isso
   // nao e detalhe de implementacao: e o que a mantem correta.
@@ -545,14 +565,23 @@
   // Medida que precisa de um denominador de fora da base. Ver o comentario de
   // MEDIDAS: ela nao passa por projetarMedida nem por posMedida.
   function medidaRelativa() {
-    return state.medida === "percapita" || state.medida === "pib";
+    return state.medida === "percapita" || state.medida === "pib"
+      || state.medida === "mundial";
+  }
+
+  // Medida que a tela escreve como PORCENTAGEM. Nao e a mesma pergunta que
+  // medidaRelativa(): por habitante tambem e relativa e sai em US$, com os
+  // patamares de grandeza. Separar as duas evita a lista de nomes crescendo
+  // em cada formatador.
+  function medidaEmPorcento() {
+    return state.medida === "pib" || state.medida === "mundial";
   }
 
   const state = {
     lang: "pt",
     year: null,
     // Uma das quatro de MEDIDAS. Global: vale para todas as telas, e as telas
-    // que não a definem caem para "valor" avisando (ver medidaRelativaVale).
+    // que não a definem caem para "valor" avisando (ver medidaValeNaTela).
     medida: "valor",
     embed: false,
     view: "ranking", // "ranking" | "composition" | "change" | "trends" | "explore"
@@ -1091,8 +1120,104 @@
         ...monta(denominadores.pib, denominadores.agregados.pib,
                  denominadores.anos_pib, emDolar),
         porcento: true
+      },
+      // A fatia mundial nao tem `porMuni`, `porUf` nem `regiao`, e e de
+      // proposito: ela nao divide por LUGAR nenhum. `deProduto` existe para
+      // que quem perguntar pelo denominador de um lugar receba null em vez de
+      // estourar numa estrutura que nao esta ali.
+      mundial: { ...montaMundo(denominadores.mundo), porcento: true, deProduto: true }
+    };
+  }
+
+  // Indice da fatia mundial. Tres niveis de categoria mais o total geral.
+  // A chave e NIVEL + categoria + ano, porque o mesmo nome pode existir em
+  // dois niveis e o codigo SH4 "0101" nao e o capitulo "01".
+  function montaMundo(mundo) {
+    // Sem o bloco, a medida cai no estado honesto de "sem denominador" em vez
+    // de estourar: servindo este app.js com um denominadores.json antigo, o
+    // TypeError em `mundo.sec_nomes` era capturado pelo onLazyLoadFailed e a
+    // tela dizia "Nada exportado com estes filtros", que e outra coisa.
+    if (!mundo) return { porCategoria: new Map(), all: new Map(), anos: new Set() };
+    const porCategoria = new Map();
+    const carrega = (nivel, nomes, celulas) => {
+      if (!nomes || !celulas) return;
+      for (const [idx, ano, v] of celulas) {
+        if (!(v > 0)) continue;
+        porCategoria.set(nivel + "\u0000" + nomes[idx] + "\u0000" + ano, v);
       }
     };
+    carrega("sec", mundo.sec_nomes, mundo.sec);
+    carrega("sh2", mundo.sh2_nomes, mundo.sh2);
+    carrega("sh4", mundo.sh4_codigos, mundo.sh4);
+    const all = new Map();
+    for (const [ano, v] of mundo.all) if (v > 0) all.set(ano, v);
+    return { porCategoria, all, anos: new Set(mundo.anos) };
+  }
+
+  // O denominador da fatia mundial: o total do MUNDO para a categoria em
+  // questao. `nivel`/`categoria` nulos querem dizer "tudo", e ai o
+  // denominador e o comercio mundial inteiro.
+  function denomMundial(nivel, categoria, ano) {
+    const d = denomAtual();
+    if (!d || !d.deProduto) return null;
+    if (nivel == null || categoria == null) {
+      const v = d.all.get(ano);
+      return comCobertura(v, cob(null, null));
+    }
+    const v = d.porCategoria.get(nivel + "\u0000" + categoria + "\u0000" + ano);
+    return comCobertura(v, cob(null, { nivel, categorias: [categoria] }));
+  }
+
+  // O recorte de produto que a tela corrente tem ligado, para a fatia mundial
+  // saber por quanto dividir quando a entidade NAO e um produto (um ranking de
+  // municipios, por exemplo). "all" devolve nulo, que quer dizer o mundo todo.
+  function orientacaoDaTela(view = state.view) {
+    return {
+      ranking: state.rankingOrientation,
+      trends: state.trendsOrientation,
+      change: state.changeOrientation,
+      explore: state.exploreOrientation
+    }[view] || null;
+  }
+
+  function escopoDeProduto(view = state.view) {
+    // So a orientacao por MUNICIPIO tem filtro de produto valendo. Nas outras
+    // o seletor sai da tela e o estado fica guardado, e le-lo aqui
+    // contaminava o denominador: com "reino vegetal" escolhido em Municipios
+    // e depois a orientacao trocada para Produtos, o total do Ranking dizia
+    // 9,1%, que e a regiao INTEIRA dividida pelo mundo de uma secao so.
+    // Numerador e denominador cobrindo coisas diferentes, o mesmo defeito que
+    // o commit 7d76dee consertou na faixa de anos.
+    const orientacao = orientacaoDaTela(view);
+    if (orientacao && orientacao !== "municipio") return { nivel: null, categoria: null };
+
+    const nivel = {
+      ranking: state.rankingAggLevel,
+      trends: state.trendsAggLevel,
+      change: state.changeAggLevel,
+      explore: state.exploreAggLevel
+    }[view];
+
+    // No Ranking o nivel SH4 guarda a escolha em `rankingProduct`, e nao em
+    // `rankingCategory`. Ler o campo errado devolvia "tudo" e a soja passava
+    // a ser dividida pelo comercio mundial inteiro: Sorriso aparecia com
+    // 0,0063% no lugar de 1,52%, e o total com 0,092% no lugar de 22,25%.
+    // Fator de 242. E a categoria da secao sobrevive no estado ao trocar o
+    // nivel para SH4, entao ela tambem nao pode ser consultada aqui.
+    if (view === "ranking" && nivel === "sh4") {
+      return state.rankingProduct
+        ? { nivel: "sh4", categoria: state.rankingProduct }
+        : { nivel: null, categoria: null };
+    }
+
+    const categoria = {
+      ranking: state.rankingCategory,
+      trends: state.trendsCategory,
+      change: state.changeCategory,
+      explore: state.exploreCategory
+    }[view];
+    if (!nivel || nivel === "all" || categoria == null) return { nivel: null, categoria: null };
+    return { nivel, categoria };
   }
 
   // O denominador da medida corrente, ou null fora de uma medida relativa.
@@ -1100,11 +1225,57 @@
     return (medidaRelativa() && denomPorMedida) ? denomPorMedida[state.medida] : null;
   }
 
+  // ---- Cobertura: que CONJUNTO um numero cobre ----
+  //
+  // Cinco vezes nesta base alguem somou uma coisa em cima e dividiu por outra
+  // embaixo. O numero sai plausivel, a ordem das barras continua crivel, so a
+  // escala muda, e nada na tela denuncia. Foi o achado mais grave de duas
+  // revisoes, e voltou depois de consertado, em lugares novos, porque cada
+  // ponto de divisao confiava em quem chamou.
+  //
+  // Agora todo denominador viaja com a declaracao do que ele cobre, quem
+  // divide declara o que somou, e aplicaDenominador se recusa a dividir
+  // quando os dois nao batem. Erro barulhento no lugar de numero errado.
+  //
+  // Duas dimensoes, e cada medida relativa divide por UMA delas. A outra fica
+  // livre de proposito: a soja de MT por habitante de MT restringe o produto
+  // em cima e divide pelo lugar embaixo, e esta certo; a fatia mundial da
+  // soja da Amazonia restringe o lugar em cima e divide pelo mundo da soja,
+  // e tambem esta certo.
+  //
+  //   lugar    null = a regiao inteira; senao { uf } ou { munis: [...] }
+  //   produto  null = todos os produtos; senao { nivel, categorias: [...] }
+  function cob(lugar, produto) {
+    return { lugar: lugar || null, produto: produto || null };
+  }
+
+  // Chave canonica de uma dimensao, para comparar sem depender de ordem.
+  function chaveDim(dim) {
+    if (!dim) return "tudo";
+    const partes = [];
+    if (dim.uf) partes.push("uf=" + dim.uf);
+    if (dim.munis) partes.push("munis=" + [...dim.munis].sort().join(","));
+    if (dim.nivel) partes.push("nivel=" + dim.nivel);
+    if (dim.categorias) partes.push("cats=" + [...dim.categorias].sort().join(","));
+    return partes.length ? partes.join("|") : "tudo";
+  }
+
+  // Um denominador com a cobertura dele colada.
+  function comCobertura(v, cobertura) {
+    return v > 0 ? { v, cob: cobertura } : null;
+  }
+
   function denomDe(municipio, ano) {
     const d = denomAtual();
     if (!d) return null;
+    // A entidade e um municipio, mas a fatia mundial nao divide por lugar:
+    // ela usa o recorte de produto que a tela tem ligado.
+    if (d.deProduto) {
+      const { nivel, categoria } = escopoDeProduto();
+      return denomMundial(nivel, categoria, ano);
+    }
     const v = d.porMuni.get(municipio + "\u0000" + ano);
-    return v > 0 ? v : null;
+    return comCobertura(v, cob({ munis: [municipio] }, null));
   }
 
   // Denominador do ESCOPO num ano, com a precedencia de sempre: um municipio,
@@ -1117,20 +1288,73 @@
   function denomDoEscopo(municipio, uf, ano) {
     const d = denomAtual();
     if (!d) return null;
+    // Idem: escopo geografico nao significa nada para a fatia mundial.
+    if (d.deProduto) {
+      const { nivel, categoria } = escopoDeProduto();
+      return denomMundial(nivel, categoria, ano);
+    }
     if (municipio) return denomDe(municipio, ano);
     if (uf) {
       const v = d.porUf.get(uf + "\u0000" + ano);
-      return v > 0 ? v : null;
+      return comCobertura(v, cob({ uf }, null));
     }
     const v = d.regiao.get(ano);
-    return v > 0 ? v : null;
+    return comCobertura(v, cob(null, null));
   }
 
-  // Aplica a razao, ja com o fator de porcentagem quando a medida e uma.
-  function aplicaDenominador(valor, denominador) {
+  // O denominador de uma celula cuja ENTIDADE e um produto. As medidas de
+  // lugar dividem pelo escopo geografico, que nao varia com o produto; a
+  // fatia mundial divide pelo mundo DAQUELE produto. A mesma celula, portanto,
+  // olha para lados opostos conforme a medida.
+  function denomDeProdutoOuEscopo(chave, nivel, municipio, uf, ano) {
+    if (state.medida === "mundial") return denomMundial(nivel, chave, ano);
+    return denomDoEscopo(municipio, uf, ano);
+  }
+
+  // O PONTO UNICO: toda divisao passa por aqui, e quem divide DECLARA o que
+  // somou. A dimensao pela qual a medida divide tem que bater; a outra fica
+  // livre (ver o comentario de cob()).
+  //
+  // Nao dividir e a resposta certa quando as coberturas divergem: devolver um
+  // numero aqui seria produzir exatamente o defeito que esta funcao existe
+  // para impedir, e `null` ja quer dizer "nao ha o que mostrar" em todo o
+  // app. O console.error e para quem estiver desenvolvendo; na tela sai o
+  // mesmo traco de sempre.
+  // A independencia dos dois lados e o que faz esta checagem valer, e ela NAO
+  // vale em todo lugar. Onde a cobertura do numerador vem de QUEM MONTOU as
+  // linhas (renderRankingProdutoRows passa `produtoDasLinhas`, fonteDaFaixa
+  // devolve serie e cobertura juntas), os dois lados sao independentes e a
+  // checagem morde: foi assim que o total contaminado da faixa foi pego.
+  //
+  // Em tres lugares ela e DECORATIVA, e e honesto dizer quais: normalizaValor,
+  // cobDoMunicipio e renderRankingFromRows derivam a cobertura de produto
+  // chamando escopoDeProduto(), que e a mesma funcao que o denominador
+  // consulta, entao os dois concordam por construcao. Ali a concordancia nao
+  // e acidente: as linhas foram montadas filtrando por aquela mesma
+  // categoria, e os dois lados descrevem o mesmo filtro de proposito. O que
+  // a checagem nao pode fazer nesses tres e pegar um erro DENTRO do
+  // escopoDeProduto, e foi exatamente onde moraram quatro achados da segunda
+  // revisao. Eles foram consertados na propria funcao, que e onde da.
+  //
+  // Nao acrescente caminho novo que derive cobertura de numerador assim.
+  //
+  // Testado dos dois lados: com o defeito do total contaminado reinstalado,
+  // esta funcao recusa e escreve "o numerador cobre tudo e o denominador
+  // cobre nivel=sec|cats=Produtos do reino vegetal"; com ele consertado, o
+  // mesmo caminho divide e da 0,3%.
+  function aplicaDenominador(valor, den, cobNumerador = cob(null, null)) {
     const d = denomAtual();
-    if (!d || !denominador) return null;
-    return d.porcento ? (valor / denominador) * 100 : valor / denominador;
+    if (!d || !den) return null;
+    const dimensao = d.deProduto ? "produto" : "lugar";
+    const doNum = chaveDim(cobNumerador[dimensao]);
+    const doDen = chaveDim(den.cob[dimensao]);
+    if (doNum !== doDen) {
+      console.error(
+        `cobertura divergente em ${dimensao}: o numerador cobre ${doNum} e o ` +
+        `denominador cobre ${doDen}. Nao dividi.`);
+      return null;
+    }
+    return d.porcento ? (valor / den.v) * 100 : valor / den.v;
   }
 
   // Divide pelo denominador da entidade. Fora de uma medida relativa devolve o
@@ -1139,7 +1363,12 @@
   // nunca zero.
   function normalizaValor(valor, municipio, ano) {
     if (!medidaRelativa()) return valor;
-    return aplicaDenominador(valor, denomDe(municipio, ano));
+    // O numerador e a exportacao DESTE municipio. Na fatia mundial o recorte
+    // de produto da tela vale para os dois lados (denomDe cuida disso).
+    const { nivel, categoria } = escopoDeProduto();
+    return aplicaDenominador(valor, denomDe(municipio, ano),
+      cob({ munis: [municipio] },
+          categoria != null ? { nivel, categorias: [categoria] } : null));
   }
 
   // Normaliza uma lista de {municipio, valor} e REORDENA.
@@ -1157,10 +1386,17 @@
   // Total do escopo na medida corrente. Numa medida relativa e a SOMA DOS
   // NUMERADORES dividida pelo denominador do escopo, nunca a soma das razoes
   // de cada municipio: media de razoes nao e a razao das somas.
-  function totalDoEscopo(linhasNumerador, municipio, uf, ano) {
+  //
+  // `produtoDasLinhas` e o que as LINHAS cobrem em produto, e tem que vir de
+  // quem as montou. Reconstrui-lo aqui chamando escopoDeProduto() tornava a
+  // checagem tautologica: o denominador consulta a MESMA funcao, os dois
+  // lados concordavam, e o total contaminado de 9,1% passava batido. Null
+  // quer dizer "todos os produtos", que e o caso da maioria das telas.
+  function totalDoEscopo(linhasNumerador, municipio, uf, ano, produtoDasLinhas = null) {
     const soma = linhasNumerador.reduce((s, r) => s + r.valor, 0);
     if (!medidaRelativa()) return soma;
-    return aplicaDenominador(soma, denomDoEscopo(municipio, uf, ano));
+    return aplicaDenominador(soma, denomDoEscopo(municipio, uf, ano),
+      cob(municipio ? { munis: [municipio] } : (uf ? { uf } : null), produtoDasLinhas));
   }
 
   // A frase do "sem denominador" sai do DADO, não de anos escritos na mão.
@@ -1169,10 +1405,53 @@
   // explicação estava simplesmente errada — ali o motivo é a população só
   // começar em 2001 e o PIB em 2002. E citar 2023 na mão enferruja no dia em
   // que o IBGE publicar 2024.
+  // Para as telas que desenham a SERIE INTEIRA (Explorar, Tendencias), quando
+  // nenhum ponto tem denominador. textoSemDenominador(ano) decide o caso pelo
+  // ano do slider, que essas telas nao usam: com o slider em 2025 ela dizia
+  // "Sem comercio mundial do BACI para 2025" para "Transacoes especiais",
+  // cuja causa e a categoria, sem BACI em nenhum dos 28 anos. E a frase
+  // ficava velha ao mover o slider, que nao redesenha o Explorar.
+  function textoSemDenominadorNaSerie() {
+    const t = I18N[state.lang];
+    const d = denomAtual();
+    const serie = t["denom_serie_" + state.medida] || "";
+    if (!d || !d.anos.size) return t.medida_sem_denominador_dados.replace("{serie}", serie);
+    if (d.deProduto) return t.medida_sem_denominador_categoria.replace("{serie}", serie);
+    const anos = [...d.anos].sort((a, b) => a - b);
+    return t.medida_sem_denominador_anos
+      .replace("{serie}", serie)
+      .replace("{de}", anos[0])
+      .replace("{ate}", anos[anos.length - 1]);
+  }
+
   function textoSemDenominador(ano) {
     const t = I18N[state.lang];
     const d = denomAtual();
-    if (!d || !d.anos.size) return t.medida_sem_denominador;
+    // Sem o bloco no arquivo, `anos` vem vazio e esta funcao devolvia o
+    // TEMPLATE, com "{serie}" e "{ano}" literais na tela. Acontece servindo
+    // este app.js com um denominadores.json defasado, isto e, deploy torto.
+    if (!d || !d.anos.size) {
+      return t.medida_sem_denominador_dados
+        .replace("{serie}", t["denom_serie_" + state.medida] || "");
+    }
+
+    // Sao DOIS casos, e a frase dizia sempre o primeiro: ou o ANO esta fora
+    // da serie do denominador, ou o ano existe e e a CATEGORIA que o
+    // denominador nao cobre. No segundo caso a frase afirmava "Sem comercio
+    // mundial do BACI para 2012. A serie vai de 1997 a 2024", recusando um
+    // ano que ela mesma dizia ter.
+    //
+    // Nao nomeia a categoria, pelo mesmo motivo de `denom_esse_ano`: o nome
+    // de um SH4 tem 203 caracteres no 8524, o nome curto corta no meio de uma
+    // palavra dentro da frase, e o titulo logo acima ja diz qual categoria
+    // esta selecionada.
+    if (d.anos.has(ano) && d.deProduto) {
+      const { categoria } = escopoDeProduto();
+      if (categoria != null) {
+        return t.medida_sem_denominador_categoria
+          .replace("{serie}", t["denom_serie_" + state.medida] || "");
+      }
+    }
     const anos = [...d.anos].sort((a, b) => a - b);
     const de = anos[0];
     const ate = anos[anos.length - 1];
@@ -1191,6 +1470,20 @@
       .replace("{buracos}", lacunas.length
         ? t.denom_buracos.replace("{anos}", lacunas.join(", "))
         : "");
+  }
+
+  // A categoria filtrada nao tem denominador em NENHUM ano da serie. E outra
+  // pergunta que "este ano nao tem": o SH4 0308 tem BACI em alguns anos e nao
+  // em outros, e bloquear a Tendencias por causa de UM ano seria recusa
+  // indevida, com a serie parcial perfeitamente desenhavel. A Tendencias
+  // desenha serie, nao ano, e por isso nao usa denominadorPronto.
+  function categoriaSemDenominadorNaSerie() {
+    const d = denomAtual();
+    if (!d || !d.deProduto) return false;
+    const { nivel, categoria } = escopoDeProduto();
+    if (categoria == null) return false;
+    for (const ano of d.anos) if (denomMundial(nivel, categoria, ano)) return false;
+    return true;
   }
 
   function anoSemDenominador(ano) {
@@ -1602,6 +1895,7 @@
   // porque lá escala log e indexação mudam a unidade de novo.
   function unidadeMedida(t) {
     if (state.medida === "kg") return t.unit_kg;
+    if (state.medida === "mundial") return t.unit_mundial;
     if (state.medida === "percapita") return t.unit_percapita;
     if (state.medida === "pib") return t.unit_pib;
     return t.unit_explore_dollar;
@@ -2388,8 +2682,24 @@
 
   // ---- State init from query string ----
 
+  // Nomes de secao que o app ja publicou e que mudaram por correcao de grafia
+  // da fonte (CORRECOES_ROTULO em data-raw/comex.R; as duas listas andam
+  // juntas). A URL leva o NOME da categoria, e um link compartilhado com a
+  // grafia velha caia calado em outra: "Animais vivos" nos seletores de uma
+  // categoria, o conjunto padrao em `exploreprodutos`. Troca de trecho, e nao
+  // de valor inteiro, para valer tambem nas listas separadas por "|".
+  const NOMES_ANTIGOS = [
+    ["Produtos das indútrias alimentares", "Produtos das indústrias alimentares"],
+    ["Produtos da sua dossociação", "Produtos da sua dissociação"],
+  ];
+
   function initState() {
     const params = new URLSearchParams(location.search);
+    for (const [chave, valor] of [...params]) {
+      let atual = valor;
+      for (const [antigo, novo] of NOMES_ANTIGOS) atual = atual.split(antigo).join(novo);
+      if (atual !== valor) params.set(chave, atual);
+    }
     const qLang = params.get("lang");
     const qYear = parseInt(params.get("year"), 10);
     const qView = params.get("view");
@@ -2451,7 +2761,7 @@
     const decodedMunis = qMunis ? qMunis.split("|").filter((m) => totalsByMunicipio.has(m)) : [];
     state.exploreMunis = decodedMunis.length ? decodedMunis : computeTrendMunicipalities(5);
     state.medida = MEDIDAS.includes(params.get("medida")) ? params.get("medida") : "valor";
-    if (medidaRelativa() && !medidaRelativaVale(state.view)) {
+    if (!medidaValeNaTela(state.medida, state.view)) {
       state.medida = "valor";
       avisoMedidaCaiu = state.view;
     }
@@ -2583,10 +2893,16 @@
         document.fullscreenElement ? t.btn_fullscreen_sair : t.btn_fullscreen;
     });
 
-    document.getElementById("medida-valor").addEventListener("click", () => setMedida("valor"));
-    document.getElementById("medida-kg").addEventListener("click", () => setMedida("kg"));
-    document.getElementById("medida-percapita").addEventListener("click", () => setMedida("percapita"));
-    document.getElementById("medida-pib").addEventListener("click", () => setMedida("pib"));
+    // Um listener por botao deixava o quinto de fora: eram quatro linhas para
+    // cinco botoes, e "% do mundo" ficava inerte, alcancavel so por
+    // `medida=` na URL. Dezoito commits, 151 casos de fumaca e quatro
+    // revisoes depois, ninguem havia clicado nele, porque a suite inteira
+    // chega na medida pela query. O `data-medida` ja estava no HTML dos cinco
+    // e nada o lia; agora ele e a fonte, e botao novo passa a funcionar sem
+    // precisar de linha nova aqui.
+    for (const b of document.querySelectorAll("#medida-toggle button[data-medida]")) {
+      b.addEventListener("click", () => setMedida(b.dataset.medida));
+    }
     aplicarMedida();
 
     document.getElementById("play-btn").addEventListener("click", togglePlay);
@@ -3010,7 +3326,7 @@
 
   function setMedida(medida) {
     if (!MEDIDAS.includes(medida) || medida === state.medida) return;
-    if (medida !== "valor" && medida !== "kg" && !medidaRelativaVale(state.view)) return;
+    if (!medidaValeNaTela(medida, state.view)) return;
     avisoAnoAjustado = null;
     avisoMedidaCaiu = null;
     trocaDeMedidaPendente = true;
@@ -3045,8 +3361,30 @@
   // tempo ele desabilitou so as duas relativas e sobraram dois botoes
   // habilitados e inertes, pior que nao ter grupo. Escondido, a medida
   // escolhida fica guardada e volta intacta quando a pessoa sai do mapa.
-  function medidaRelativaVale(view) {
-    return view !== "composition";
+  // Uma medida vale nesta tela? Era uma pergunta so sobre a tela, e passou a
+  // depender tambem da MEDIDA: a fatia mundial divide pelo mundo de um
+  // PRODUTO, e o BACI nao publica um total mundial por pais de destino. Na
+  // orientacao por Paises ela nao tem denominador nenhum, e antes disso ser
+  // explicito cada tela falhava de um jeito calado e diferente: o Ranking
+  // dizia "Sem comercio mundial do BACI para 2023" num ano que o BACI cobre,
+  // Tendencias nao desenhava cartao, a Variacao nao desenhava linha, e o
+  // Explorar desenhava cinco tracos retos em 0,0%, que e zero inventado.
+  function medidaValeNaTela(medida, view = state.view) {
+    if (medida !== "percapita" && medida !== "pib" && medida !== "mundial") return true;
+    if (view === "composition") return false;
+    if (medida === "mundial" && orientacaoDaTela(view) === "pais") return false;
+    return true;
+  }
+
+  // Cai para valor quando a medida corrente nao vale aqui, avisando. Chamada
+  // de todo lugar que muda tela OU orientacao: a orientacao muda sem a tela
+  // mudar, e esquece-la deixaria a medida viva onde ela nao tem denominador.
+  function garanteMedidaValida(view = state.view) {
+    if (avisoMedidaCaiu !== view) avisoMedidaCaiu = null;
+    if (!medidaValeNaTela(state.medida, view)) {
+      state.medida = "valor";
+      avisoMedidaCaiu = view;
+    }
   }
 
   // Telas que OFERECEM o controle de medida. O Mapa nao oferece, e por isso
@@ -3066,12 +3404,18 @@
 
     // Desabilitar, e nao esconder: um botao que some sem explicacao faz a
     // pessoa procurar o que ela viu na tela anterior.
-    const vale = medidaRelativaVale(state.view);
-    for (const id of ["medida-percapita", "medida-pib"]) {
-      const btn = document.getElementById(id);
+    for (const m of ["percapita", "pib", "mundial"]) {
+      const btn = document.getElementById(`medida-${m}`);
       if (!btn) continue;
+      const vale = medidaValeNaTela(m);
       btn.disabled = !vale;
-      btn.title = vale ? "" : I18N[state.lang].medida_relativa_indisponivel;
+      // Cada motivo tem a sua frase: a Composicao empilha, e Paises nao tem
+      // mundo. Uma frase so para os dois explicaria o errado em metade dos
+      // casos, que foi o defeito de "Por habitante nao vale na Composicao"
+      // aparecendo para quem tinha pedido % do PIB.
+      btn.title = vale ? "" : (orientacaoDaTela() === "pais" && m === "mundial"
+        ? I18N[state.lang].medida_mundial_sem_pais
+        : I18N[state.lang].medida_relativa_indisponivel);
     }
     // O aviso só aparece onde ele vale: somar quilos entre produtos
     // diferentes compara peso, não relevância econômica. Nas telas
@@ -3088,8 +3432,11 @@
       const t = I18N[state.lang];
       let texto = null;
       if (avisoAnoAjustado) texto = avisoAnoAjustado;
-      else if (avisoMedidaCaiu === state.view) texto = t.medida_relativa_caiu;
+      else if (avisoMedidaCaiu === state.view) {
+        texto = orientacaoDaTela() === "pais" ? t.medida_mundial_caiu_pais : t.medida_relativa_caiu;
+      }
       else if (state.medida === "pib") texto = t.medida_pib_ressalva;
+      else if (state.medida === "mundial") texto = t.medida_mundial_ressalva;
       else if (state.medida === "kg" && orientacaoCategorica) texto = t.medida_hint_produto;
       hint.classList.toggle("hidden", !texto);
       if (texto) hint.textContent = texto;
@@ -3107,11 +3454,7 @@
     // A medida e global e nem toda tela a define. Cair para valor sem dizer
     // nada deixaria o grafico certo com o botao mentindo, entao a queda
     // aparece no aviso embaixo dos botoes (ver aplicarMedida).
-    if (avisoMedidaCaiu !== view) avisoMedidaCaiu = null;
-    if (medidaRelativa() && !medidaRelativaVale(view)) {
-      state.medida = "valor";
-      avisoMedidaCaiu = view;
-    }
+    garanteMedidaValida(view);
     document.getElementById("view-ranking").classList.toggle("active", view === "ranking");
     document.getElementById("view-composition").classList.toggle("active", view === "composition");
     document.getElementById("view-change").classList.toggle("active", view === "change");
@@ -3156,6 +3499,9 @@
   // switch (no reset), so toggling back and forth doesn't lose a choice.
   function setRankingOrientation(orientation) {
     state.rankingOrientation = orientation;
+    // A orientacao muda sem a tela mudar, e a fatia mundial nao vale por
+    // Paises: sem isto ela sobreviveria a troca, sem denominador.
+    garanteMedidaValida();
     aplicarOrientacao("ranking", orientation);
     updateUrl();
     render();
@@ -3206,6 +3552,9 @@
 
   function setChangeOrientation(orientation) {
     state.changeOrientation = orientation;
+    // A orientacao muda sem a tela mudar, e a fatia mundial nao vale por
+    // Paises: sem isto ela sobreviveria a troca, sem denominador.
+    garanteMedidaValida();
     aplicarOrientacao("change", orientation);
     updateUrl();
     render();
@@ -3213,6 +3562,9 @@
 
   function setTrendsOrientation(orientation) {
     state.trendsOrientation = orientation;
+    // A orientacao muda sem a tela mudar, e a fatia mundial nao vale por
+    // Paises: sem isto ela sobreviveria a troca, sem denominador.
+    garanteMedidaValida();
     aplicarOrientacao("trends", orientation);
     updateUrl();
     render();
@@ -3220,6 +3572,9 @@
 
   function setExploreOrientation(orientation) {
     state.exploreOrientation = orientation;
+    // A orientacao muda sem a tela mudar, e a fatia mundial nao vale por
+    // Paises: sem isto ela sobreviveria a troca, sem denominador.
+    garanteMedidaValida();
     aplicarOrientacao("explore", orientation);
     updateUrl();
     render();
@@ -3384,6 +3739,7 @@
     document.getElementById("medida-kg").textContent = t.medida_kg;
     document.getElementById("medida-percapita").textContent = t.medida_percapita;
     document.getElementById("medida-pib").textContent = t.medida_pib;
+    document.getElementById("medida-mundial").textContent = t.medida_mundial;
     aplicarMedida();
     document.getElementById("label_log_scale").textContent = t.label_log_scale;
     document.getElementById("label_index_first").textContent = t.label_index_first;
@@ -3690,6 +4046,23 @@
   function renderRankingFromRows(t, allRows) {
     if (!denominadorPronto(RANKING_IDS.rows, mostrarRankingSemDenominador)) return;
 
+    // A CATEGORIA sem denominador, que `denominadorPronto` nao pega: ele olha
+    // o buraco de ANO do denominador, e aqui os anos estao todos presentes.
+    // "Transacoes especiais" e a unica secao da COMEX sem equivalente no
+    // BACI, e sem esta guarda normalizaPorMunicipio descartava todas as
+    // linhas e a tela AFIRMAVA "Nada exportado com estes filtros, neste ano".
+    // Falso: a secao exportou US$ 178,9 mi em 2012, em 17 municipios. O que
+    // nao existe e a conta, e textoSemDenominador ja sabe dizer isso. Mesma
+    // guarda que renderChange ganhou, e o Ranking e a tela de ABERTURA.
+    //
+    // `null, null` de proposito: para a fatia mundial denomDoEscopo ignora o
+    // lugar e pergunta pela categoria (o ramo `d.deProduto`), e passar
+    // state.rankingScope aqui reintroduziria o escopo escondido do achado 3.
+    if (medidaRelativa() && !denomDoEscopo(null, null, state.year)) {
+      mostrarRankingSemDenominador();
+      return;
+    }
+
     const numerador = allRows
       .filter((r) => r.ano === state.year)
       .filter((r) => !state.uf || (municipioMeta.get(r.municipio) && municipioMeta.get(r.municipio).uf === state.uf))
@@ -3701,7 +4074,12 @@
     const maxVal = top.length ? top[0].valor : 1;
 
     // Sobre o numerador, pelo mesmo motivo de renderRanking.
-    const yearTotal = totalDoEscopo(numerador, null, state.uf, state.year);
+    // Estas linhas sao de UMA categoria so (ver os chamadores): o total
+    // precisa dizer isso, senao ele divide um numerador de uma secao pelo
+    // mundo de todos os produtos.
+    const { nivel: nivelFiltro, categoria: catFiltro } = escopoDeProduto();
+    const yearTotal = totalDoEscopo(numerador, null, state.uf, state.year,
+      catFiltro != null ? { nivel: nivelFiltro, categorias: [catFiltro] } : null);
     document.getElementById("region-total-label").innerHTML =
       yearTotal != null ? t.ranking_product_total_prefix + "<b>" + fmtAbbrev(yearTotal) + "</b>" : "";
 
@@ -3797,7 +4175,9 @@
 
     const scopeRows = scopeCompositionRows(level, state.rankingScope, state.uf);
     const rows = scopeRows.filter((r) => r.ano === state.year).sort((a, b) => b.valor - a.valor);
-    renderRankingProdutoRows(t, rows, (r) => categoryShortLabelFor(level, r.produto), (r) => categoryLabelFor(level, r.produto));
+    renderRankingProdutoRows(t, rows, (r) => categoryShortLabelFor(level, r.produto),
+                             (r) => categoryLabelFor(level, r.produto), false,
+                             (r) => ({ nivel: level, categoria: r.produto }));
   }
 
   function renderRankingProdutosSh4(t) {
@@ -3811,7 +4191,9 @@
     const rows = sh4ScopeRows(state.uf, state.rankingScope)
       .filter((r) => r.ano === state.year)
       .sort((a, b) => b.valor - a.valor);
-    renderRankingProdutoRows(t, rows, (r) => rankingProductShortLabel(r.code), (r) => rankingProductLabel(r.code));
+    renderRankingProdutoRows(t, rows, (r) => rankingProductShortLabel(r.code),
+                             (r) => rankingProductLabel(r.code), false,
+                             (r) => ({ nivel: "sh4", categoria: r.code }));
   }
 
   // No region-wide or per-state SH4 total is shipped (product_ranking.json
@@ -3823,8 +4205,17 @@
   // same pass (each of its own code+ano pairs is already unique, so
   // summing is a no-op there) rather than a separate branch.
   function sh4ScopeRows(uf, municipio) {
-    const sums = new Map(); // "code|ano" -> valor
-    for (const [produtoIdx, municipioIdx, ano, valor] of productRanking.cells) {
+    const sums = new Map(); // "code|ano" -> valor NA MEDIDA CORRENTE
+    // A celula e [produtoIdx, municipioIdx, ano, valor, kg] e esta funcao lia
+    // sempre a posicao do valor, em qualquer medida. Em quilo a soja saia com
+    // "21,1 mi t", que e o numero de DOLARES com rotulo de tonelada (o peso
+    // real e 40,2 mi t), e a ordem vinha do valor: minerio de ferro, que pesa
+    // quatro vezes mais que a soja, aparecia abaixo dela. Mesmo defeito que a
+    // faixa de anos tinha antes da #281.
+    const pos = posMedida();
+    for (const celula of productRanking.cells) {
+      const [produtoIdx, municipioIdx, ano] = celula;
+      const valor = celula[pos];
       const m = productRanking.municipios[municipioIdx];
       if (municipio) {
         if (m !== municipio) continue;
@@ -3907,13 +4298,32 @@
   // deliberado: computeTrendMunicipalities e topKeysByTotal escolhem o top-N
   // somando a serie, entao eles passam a escolher por per capita, que e o que
   // a tela promete.
-  function normalizaDataSource(dataSource, denomDaChave) {
+  //
+  // `cobDaChave` diz o que a celula daquela chave cobre. Sem ela, a checagem
+  // de cobertura compararia "tudo" com o recorte real e recusaria divisoes
+  // legitimas, entao quem chama precisa declarar.
+  // A cobertura de uma celula cuja chave e um MUNICIPIO: o municipio, mais o
+  // recorte de produto da tela, que vale para todas as celulas.
+  function cobDoMunicipio(municipio) {
+    const { nivel, categoria } = escopoDeProduto();
+    return cob({ munis: [municipio] },
+               categoria != null ? { nivel, categorias: [categoria] } : null);
+  }
+
+  // A cobertura de uma celula cuja chave e um PRODUTO: o produto, mais o
+  // escopo geografico da tela.
+  function cobDoProduto(chave, nivel, municipio, uf) {
+    return cob(municipio ? { munis: [municipio] } : (uf ? { uf } : null),
+               { nivel, categorias: [chave] });
+  }
+
+  function normalizaDataSource(dataSource, denomDaChave, cobDaChave = () => cob(null, null)) {
     if (!medidaRelativa() || !dataSource) return dataSource;
     const out = new Map();
     for (const [chave, anos] of dataSource) {
       const m = new Map();
       for (const [ano, valor] of anos) {
-        const v = aplicaDenominador(valor, denomDaChave(chave, ano));
+        const v = aplicaDenominador(valor, denomDaChave(chave, ano), cobDaChave(chave));
         // null EXPLICITO, nao ausente. A fonte tinha valor nesse ano e quem
         // faltou foi o denominador. Omitir misturava esse caso com "nao
         // exportou", e todo consumidor faz `|| 0`: Ipiranga do Norte, que
@@ -3921,7 +4331,15 @@
         // com "2004: 0,0%" na Variacao. Zero inventado onde nao ha conta.
         m.set(ano, v == null ? null : v);
       }
-      if ([...m.values()].some((v) => v != null)) out.set(chave, m);
+      // A chave FICA, mesmo com todos os anos nulos. Descarta-la desfazia o
+      // null explicito que o comentario acima defende: o consumidor recebia
+      // `undefined` de dataSource.get(chave), a guarda de `=== null` nao
+      // pegava, e o `|| 0` logo abaixo inventava o zero de volta. Era assim
+      // que a Variacao desenhava 450 linhas de "0,0% -> 0,0%" na secao
+      // "Transacoes especiais", que e a unica da COMEX sem equivalente no
+      // BACI. Quem nao quer entidade sem dado e quem ESCOLHE o top-N, e o
+      // filtro mora la (ver computeTrendMunicipalities e topKeysByTotal).
+      out.set(chave, m);
     }
     return out;
   }
@@ -4024,10 +4442,21 @@
 
     // true: o total tem que ser a soma destas linhas, nunca o total da regiao
     // precomputado — que e de todos os paises.
+    // `chaveMundial` como nas outras duas chamadas da orientacao Produtos: a
+    // linha E a categoria, entao cada uma divide pelo mundo DELA e a lista
+    // reordena. Sem isto as linhas caiam no denominador unico e eram todas
+    // divididas pelo comercio mundial inteiro: reino vegetal para a China
+    // saia com 0,062% em vez de 2,0%, e madeira com fator de 146 vezes. A
+    // ordem tambem vinha do valor absoluto.
+    //
+    // E a checagem de cobertura nao pegava, porque ali a declaracao e do
+    // CONJUNTO de linhas e a divisao e de CADA linha: "o conjunto cobre
+    // todos os produtos" e verdade, "cada linha cobre todos os produtos"
+    // nao e, e e essa a afirmacao que a divisao usa.
     renderRankingProdutoRows(t, rows,
       (r) => categoryShortLabelFor(level, r.produto),
       (r) => categoryLabelFor(level, r.produto),
-      true);
+      true, (r) => ({ nivel: level, categoria: r.produto }));
   }
 
   // Terceiro cruzamento da issue #270: ranqueia PAISES filtrando por municipio
@@ -4086,19 +4515,58 @@
   // dela mesmo sem escopo nenhum: o total da região é de todos os países, e
   // mostrá-lo ao lado de um ranking filtrado por um só seria dizer que as
   // linhas somam muito menos do que o total que está escrito ali.
-  function renderRankingProdutoRows(t, rows, shortLabelFor, fullLabelFor, totalDasLinhas = false) {
+  //
+  // `chaveMundial` devolve o nivel e a categoria que a PROPRIA linha
+  // representa, e so existe quando as linhas sao produtos. Com ele, a fatia
+  // mundial divide cada linha pelo mundo DAQUELE produto; sem ele (linhas que
+  // sao paises), cai no recorte de produto da tela, como as outras medidas.
+  // `produtoDasLinhas`: o que o CONJUNTO de linhas cobre em produto. Na
+  // orientacao por Produtos elas sao todas as categorias do nivel, entao e
+  // null ("todos"); num ranking filtrado por uma categoria e aquela
+  // categoria. Vem de quem montou as linhas, nunca de reler o estado.
+  function renderRankingProdutoRows(t, rows, shortLabelFor, fullLabelFor,
+                                    totalDasLinhas = false, chaveMundial = null,
+                                    produtoDasLinhas = null) {
     if (!denominadorPronto(RANKING_IDS.rows, mostrarRankingSemDenominador)) return;
     if (!rows.length) { mostrarRankingVazio(); return; }
 
-    // Aqui as linhas sao categorias ou paises de UM escopo, entao o
-    // denominador e o MESMO para todas: a populacao do escopo. Por ser
-    // constante ele nao muda a ordem, e nao ha o que reordenar, ao contrario
-    // do ranking de municipios.
     const numerador = rows;
-    if (medidaRelativa()) {
+    if (medidaRelativa() && state.medida === "mundial" && chaveMundial) {
+      // UM denominador por linha, e nao um so para todas: o mundo de cada
+      // produto e diferente. Isso MUDA A ORDEM, entao reordenar aqui nao e
+      // opcional, pelo mesmo motivo que o ranking de municipios reordena em
+      // per capita (ver o comentario de normalizaPorMunicipio): o maior
+      // exportador raramente e o que tem a maior fatia mundial. Soja move
+      // US$ 21 bi e vale 22% do mundo; um produto de nicho move US$ 2 mi e
+      // pode valer mais.
+      rows = rows
+        .map((r) => {
+          const { nivel, categoria } = chaveMundial(r);
+          const den = denomMundial(nivel, categoria, state.year);
+          // A linha E o produto, entao a cobertura de produto dela e ela
+          // mesma, e bate com a do denominador por construcao.
+          const cobLinha = cob(null, { nivel, categorias: [categoria] });
+          return den ? { ...r, valor: aplicaDenominador(r.valor, den, cobLinha) } : null;
+        })
+        // Linha sem denominador sai da lista em vez de virar zero. Sao os SH4
+        // que o BACI nao cobre: 1,1% dos pares que a Amazonia tem.
+        .filter((r) => r !== null);
+      if (!rows.length) { mostrarRankingSemDenominador(); return; }
+      rows.sort((a, b) => b.valor - a.valor);
+    } else if (medidaRelativa()) {
+      // Linhas que nao sao produtos (paises), ou medida de lugar: o
+      // denominador e o MESMO para todas, entao ele nao muda a ordem e nao ha
+      // o que reordenar.
       const den = denomDoEscopo(state.rankingScope, state.uf, state.year);
       if (!den) { mostrarRankingSemDenominador(); return; }
-      rows = rows.map((r) => ({ ...r, valor: aplicaDenominador(r.valor, den) }));
+      // A cobertura vem de quem montou as linhas (ver produtoDasLinhas), e
+      // nao de reler o estado: na orientacao por Paises com a fatia mundial,
+      // as linhas cobrem todos os produtos e o denominador cobria o mundo de
+      // uma categoria so, e era isso que dava fatores de ate 133 vezes.
+      const cobLinha = cob(
+        state.rankingScope ? { munis: [state.rankingScope] } : (state.uf ? { uf: state.uf } : null),
+        produtoDasLinhas);
+      rows = rows.map((r) => ({ ...r, valor: aplicaDenominador(r.valor, den, cobLinha) }));
     }
 
     const top = rows.slice(0, TOP_N);
@@ -4111,7 +4579,8 @@
       document.getElementById("region-total-label").innerHTML =
         regionTotal != null ? t.region_total_prefix + "<b>" + fmtAbbrev(regionTotal) + "</b>" : "";
     } else {
-      const scopeTotal = totalDoEscopo(numerador, state.rankingScope, state.uf, state.year);
+      const scopeTotal = totalDoEscopo(numerador, state.rankingScope, state.uf, state.year,
+                                       produtoDasLinhas);
       document.getElementById("region-total-label").innerHTML =
         scopeTotal != null ? t.ranking_product_total_prefix + "<b>" + fmtAbbrev(scopeTotal) + "</b>" : "";
     }
@@ -4643,6 +5112,22 @@
   // in the Legal Amazon (the same long-scrollable-list idiom the
   // produto-orientation's own SH2 tier already uses at up to 97 rows).
   function computeChangeRows(uf, yearA, yearB, dataSource = totalsByMunicipio) {
+    // Quando NADA no recorte tem denominador, a resposta nao e zero para
+    // todo mundo: e "sem denominador" para a tela inteira. Acontece com a
+    // secao "Transacoes especiais", a unica da COMEX sem equivalente no
+    // BACI, e com os SH4 que o BACI nao cobre.
+    //
+    // Sem esta guarda, os municipios que nunca exportaram aquela categoria
+    // nem aparecem no dataSource: `years` vem `undefined`, a guarda de
+    // `=== null` abaixo nao pega, e o `|| 0` escreve 436 linhas de
+    // "0,0% -> 0,0%" para uma secao onde nenhuma conta existe.
+    if (medidaRelativa()) {
+      let algumComConta = false;
+      for (const anos of dataSource.values()) {
+        if ([...anos.values()].some((v) => v != null)) { algumComConta = true; break; }
+      }
+      if (!algumComConta) return [];
+    }
     const rows = [];
     for (const [municipio, meta] of municipioMeta) {
       if (uf && meta.uf !== uf) continue;
@@ -4709,6 +5194,17 @@
     if (medidaRelativa()) {
       const vazio = [state.yearA, state.yearB].find((a) => anoSemDenominador(a));
       if (vazio) { mostrarMudancaSemDenominador(vazio); return; }
+      // A mesma guarda para a CATEGORIA sem denominador, que a de cima nao
+      // pega porque ela olha o buraco global de ano. "Transacoes especiais" e
+      // a unica secao da COMEX sem equivalente no BACI, e os anos dela estao
+      // todos presentes: o que falta e o denominador daquela categoria.
+      //
+      // Sem isto a tela dizia "Nada exportado com estes filtros", que e
+      // falso: a secao exportou US$ 178,9 mi em 2012. O que nao existe e a
+      // conta, e `textoSemDenominador` ja sabe explicar isso.
+      const semA = !denomDoEscopo(state.changeScope, state.uf, state.yearA);
+      const semB = !denomDoEscopo(state.changeScope, state.uf, state.yearB);
+      if (semA || semB) { mostrarMudancaSemDenominador(semA ? state.yearA : state.yearB); return; }
     }
 
     // Axis swap: instead of comparing municípios for one product/category,
@@ -4719,7 +5215,8 @@
       return;
     }
 
-    const dataSource = normalizaDataSource(changeDataSource(), (municipio, ano) => denomDe(municipio, ano));
+    const dataSource = normalizaDataSource(changeDataSource(),
+      (municipio, ano) => denomDe(municipio, ano), cobDoMunicipio);
     if (!dataSource) {
       document.getElementById("change-rows").innerHTML = `<div class="prodrank-loading">${loadingMarkup()}</div>`;
       const level = state.changeAggLevel;
@@ -4764,17 +5261,41 @@
     // Mas ele MUDA entre os dois anos, e e justamente essa mudanca que faz a
     // variacao per capita diferir da absoluta: um municipio pode exportar mais
     // e exportar menos por habitante.
-    const denA = medidaRelativa() ? denomDoEscopo(scope, uf, yearA) : null;
-    const denB = medidaRelativa() ? denomDoEscopo(scope, uf, yearB) : null;
-    if (medidaRelativa() && (!denA || !denB)) return [];
+    //
+    // Na fatia mundial isso deixa de valer: cada produto tem o SEU
+    // denominador, o mundo daquele produto, e a conta passa a ser por linha.
+    // Dividir linha a linha continua certo porque o denominador e constante
+    // DENTRO de cada produto, entao somar razoes de mesmo denominador e a
+    // razao da soma.
+    const porProduto = medidaRelativa() && state.medida === "mundial";
+    const denA = medidaRelativa() && !porProduto ? denomDoEscopo(scope, uf, yearA) : null;
+    const denB = medidaRelativa() && !porProduto ? denomDoEscopo(scope, uf, yearB) : null;
+    if (medidaRelativa() && !porProduto && (!denA || !denB)) return [];
     const byProduto = new Map(); // produto -> {valueA, valueB}
+    // Produto sem denominador em UM dos dois anos sai inteiro: meia variacao
+    // nao e variacao, e completar com zero inventaria uma queda ou uma alta.
+    const semDenominador = new Set();
     for (const r of scopeRows) {
       if (r.ano !== yearA && r.ano !== yearB) continue;
       if (!byProduto.has(r.produto)) byProduto.set(r.produto, { valueA: 0, valueB: 0 });
       const entry = byProduto.get(r.produto);
-      if (r.ano === yearA) entry.valueA += medidaRelativa() ? aplicaDenominador(r.valor, denA) : r.valor;
-      else entry.valueB += medidaRelativa() ? aplicaDenominador(r.valor, denB) : r.valor;
+      let v = r.valor;
+      if (medidaRelativa()) {
+        const den = porProduto
+          ? denomMundial(level, r.produto, r.ano)
+          : (r.ano === yearA ? denA : denB);
+        if (!den) { semDenominador.add(r.produto); continue; }
+        // Na fatia mundial a linha E o produto; nas medidas de lugar ela
+        // cobre o escopo, e o produto fica livre.
+        const cobLinha = porProduto
+          ? cob(null, { nivel: level, categorias: [r.produto] })
+          : cob(scope ? { munis: [scope] } : (uf ? { uf } : null), null);
+        v = aplicaDenominador(r.valor, den, cobLinha);
+      }
+      if (r.ano === yearA) entry.valueA += v;
+      else entry.valueB += v;
     }
+    for (const produto of semDenominador) byProduto.delete(produto);
     const rows = Array.from(byProduto.entries()).map(([produto, { valueA, valueB }]) => ({ produto, valueA, valueB, delta: valueB - valueA }));
     rows.sort((a, b) => b.delta - a.delta);
     return rows;
@@ -4853,7 +5374,7 @@
       // variacao relativa, tambem em %. Sem o "p.p." os dois numeros parecem
       // a mesma coisa e nao sao.
       (r.delta >= 0 ? "+" : "") + fmtNumber(r.delta) +
-      (state.medida === "pib" ? " " + I18N[state.lang].unit_pp : "") +
+      (medidaEmPorcento() ? " " + I18N[state.lang].unit_pp : "") +
       // toFixed escreve ponto decimal em qualquer idioma, então em português
       // saía "(+12.3%)" ao lado de números com vírgula. fmtPct segue o idioma.
       (pct !== null ? " (" + (pct >= 0 ? "+" : "") + fmtPct(pct) + ")" : "");
@@ -4889,6 +5410,10 @@
   function computeTrendMunicipalities(topN, dataSource = totalsByMunicipio, uf = state.uf) {
     const totals = Array.from(dataSource.entries())
       .filter(([municipio]) => !uf || (municipioMeta.get(municipio) && municipioMeta.get(municipio).uf === uf))
+      // Entidade sem NENHUM ano com conta nao entra no top-N: ela nao tem o
+      // que mostrar, e somar nulos daria total 0, que a poria no fim da lista
+      // mas ainda dentro dela quando ha menos de topN entidades com dado.
+      .filter(([, years]) => [...years.values()].some((v) => v != null))
       .map(([municipio, years]) => {
         let sum = 0;
         for (const v of years.values()) sum += v;
@@ -5093,11 +5618,14 @@
   // município-specific uf-filtering baked in; this is the plain version for
   // sources whose keys aren't municípios (e.g. product categories).
   function topKeysByTotal(dataSource, topN) {
-    const totals = Array.from(dataSource.entries()).map(([key, years]) => {
-      let sum = 0;
-      for (const v of years.values()) sum += v;
-      return { key, total: sum };
-    });
+    const totals = Array.from(dataSource.entries())
+      // Idem: sem nenhum ano com conta, fica de fora da escolha.
+      .filter(([, years]) => [...years.values()].some((v) => v != null))
+      .map(([key, years]) => {
+        let sum = 0;
+        for (const v of years.values()) sum += v;
+        return { key, total: sum };
+      });
     totals.sort((a, b) => b.total - a.total);
     return totals.slice(0, topN).map((d) => d.key);
   }
@@ -5146,6 +5674,18 @@
     return categoryRowsToMunicipioMap(index.byProduto.get(state.exploreCategory) || []);
   }
 
+  // Grade de Tendencias sem cartao nenhum. Os seletores (topKeysByTotal,
+  // computeTrendMunicipalities) so descartam chave com TODOS os valores nulos
+  // e guardam os zeros, entao lista vazia e uma de duas: nao houve exportacao
+  // (nenhuma chave com ano), ou houve e falta denominador em todo ano. Antes a
+  // grade ficava vazia e muda, por exemplo Acre com "Armas e municoes".
+  function textoTendenciasVazias(dataSource, daTela = () => true) {
+    for (const [chave, anos] of dataSource) {
+      if (daTela(chave) && anos.size) return textoSemDenominadorNaSerie();
+    }
+    return I18N[state.lang].sem_dado_na_serie;
+  }
+
   function renderTrends() {
     const t = I18N[state.lang];
     const grid = document.getElementById("trends-grid");
@@ -5153,6 +5693,17 @@
     // Axis swap: instead of top-N municípios (for one product/category),
     // show top-N product categories, for one município/estado/região.
     if (!denominadorCarregado(carregandoNoContainer("trends-grid"))) return;
+
+    // Sem isto a Tendencias nao desenhava cartao nenhum E nao dizia nada: a
+    // grade ficava simplesmente vazia, que e o pior dos tres estados. O
+    // Ranking dizia algo falso e a Variacao dizia a coisa certa; aqui nao
+    // havia o que ler. computeTrendMunicipalities descarta chave cujos valores
+    // sao todos nulos (ver e4d9bdb), e sem denominador de categoria isso e
+    // toda chave.
+    if (medidaRelativa() && categoriaSemDenominadorNaSerie()) {
+      grid.innerHTML = `<div class="rank-vazio">${textoSemDenominadorNaSerie()}</div>`;
+      return;
+    }
 
     if (state.trendsOrientation !== "municipio") {
       const level = nivelCategoria(state.trendsOrientation, state.trendsProdutoLevel);
@@ -5165,6 +5716,10 @@
         return;
       }
       const produtos = topKeysByTotal(dataSource, TOP_N);
+      if (!produtos.length) {
+        grid.innerHTML = `<div class="rank-vazio">${textoTendenciasVazias(dataSource)}</div>`;
+        return;
+      }
       grid.innerHTML = "";
       const frag = document.createDocumentFragment();
       for (const produto of produtos) {
@@ -5186,6 +5741,11 @@
     }
 
     const munis = computeTrendMunicipalities(TOP_N, dataSource);
+    if (!munis.length) {
+      const daUf = (m) => !state.uf || (municipioMeta.get(m) && municipioMeta.get(m).uf === state.uf);
+      grid.innerHTML = `<div class="rank-vazio">${textoTendenciasVazias(dataSource, daUf)}</div>`;
+      return;
+    }
     grid.innerHTML = "";
     const frag = document.createDocumentFragment();
     for (const municipio of munis) frag.appendChild(buildTrendCard(municipio, dataSource));
@@ -5303,8 +5863,13 @@
   function trendsFonteNaMedida() {
     return state.trendsOrientation !== "municipio"
       ? normalizaDataSource(trendsProdutoDataSource(),
-                            (_chave, ano) => denomDoEscopo(state.trendsScope, state.uf, ano))
-      : normalizaDataSource(trendsDataSource(), (municipio, ano) => denomDe(municipio, ano));
+                            (chave, ano) => denomDeProdutoOuEscopo(
+                              chave, state.trendsProdutoLevel,
+                              state.trendsScope, state.uf, ano),
+                            (chave) => cobDoProduto(chave, state.trendsProdutoLevel,
+                                                    state.trendsScope, state.uf))
+      : normalizaDataSource(trendsDataSource(),
+          (municipio, ano) => denomDe(municipio, ano), cobDoMunicipio);
   }
 
   function updateTrendsMarkers() {
@@ -5381,10 +5946,25 @@
     return years;
   }
 
+  // O que a FONTE tem para uma entidade do Explorar, e nao o que os valores
+  // parecem dizer. Chave ausente e "nao exportou"; chave com todo ano null e
+  // "exportou, e falta o denominador" (ver normalizaDataSource); qualquer
+  // valor nao nulo, inclusive ZERO, e dado. A primeira versao do estado vazio
+  // decidia por `v > 0` e por escopoDeProduto(): dizia "Nada exportado" para
+  // quem exportou com 0 kg declarado (Peri Mirim, US$ 555.690) e, na
+  // orientacao Produtos, onde escopoDeProduto() nao tem categoria, para
+  // "Transacoes especiais" em % do mundo (US$ 178,9 mi em 2012).
+  function dadoDaSerie(yearMap) {
+    if (!yearMap || !yearMap.size) return "semDado";
+    for (const v of yearMap.values()) if (v !== null) return "ok";
+    return "semDenominador";
+  }
+
   function buildExploreSeries() {
     if (state.exploreOrientation !== "municipio") return buildExploreProdutoSeries();
 
-    const dataSource = normalizaDataSource(exploreDataSource(), (municipio, ano) => denomDe(municipio, ano));
+    const dataSource = normalizaDataSource(exploreDataSource(),
+      (municipio, ano) => denomDe(municipio, ano), cobDoMunicipio);
     if (!dataSource) return null;
 
     const years = anosDaSerie();
@@ -5406,7 +5986,7 @@
       const values = state.exploreIndex && !undefinedIndex
         ? raw.map((v) => (v / first) * 100)
         : raw;
-      return { key: municipio, label: municipio, color: CATEGORY_COLORS[i % CATEGORY_COLORS.length], years: anos, values, undefinedIndex };
+      return { key: municipio, label: municipio, color: CATEGORY_COLORS[i % CATEGORY_COLORS.length], years: anos, values, undefinedIndex, dado: dadoDaSerie(yearMap) };
     });
   }
 
@@ -5418,7 +5998,9 @@
     if (isLazyLevel(level) && !compositionIndexFor(level)) return null;
     const dataSource = normalizaDataSource(
       categoryRowsToProdutoMap(scopeCompositionRows(level, state.exploreScope, state.uf)),
-      (_chave, ano) => denomDoEscopo(state.exploreScope, state.uf, ano));
+      (chave, ano) => denomDeProdutoOuEscopo(
+        chave, level, state.exploreScope, state.uf, ano),
+      (chave) => cobDoProduto(chave, level, state.exploreScope, state.uf));
 
     const years = anosDaSerie();
 
@@ -5440,7 +6022,7 @@
         label: categoryShortLabelFor(level, produto),
         fullLabel: categoryLabelFor(level, produto),
         color: CATEGORY_COLORS[i % CATEGORY_COLORS.length],
-        years: anos, values, undefinedIndex
+        years: anos, values, undefinedIndex, dado: dadoDaSerie(yearMap)
       };
     });
   }
@@ -5460,10 +6042,36 @@
     loadingDiv.innerHTML = loadingMarkup();
   }
 
+  // O Explorar era a UNICA das quatro telas de dado que ficava muda: com uma
+  // selecao sem dado nenhum ela limpava o svg e nao escrevia nada, e a pessoa
+  // ficava com um painel branco sem saber se nao exportou ou se o app quebrou.
+  // Esconde o svg em vez de desenhar overlay, porque #explore-chart-area e um
+  // bloco e a .rank-vazio ja e o bloco legivel que as outras telas usam.
+  function mostrarExploreSemDado(texto) {
+    const svg = document.getElementById("explore-svg");
+    svg.innerHTML = "";
+    svg.style.display = "none";
+    let div = document.getElementById("explore-vazio");
+    if (!div) {
+      div = document.createElement("div");
+      div.id = "explore-vazio";
+      div.className = "rank-vazio";
+      document.getElementById("explore-chart-area").appendChild(div);
+    }
+    div.textContent = texto;
+  }
+
+  function limpaExploreSemDado() {
+    const div = document.getElementById("explore-vazio");
+    if (div) div.remove();
+    document.getElementById("explore-svg").style.display = "";
+  }
+
   function renderExplore() {
     const svg = document.getElementById("explore-svg");
     const t = I18N[state.lang];
     if (!denominadorCarregado(mostrarCarregandoExplore)) return;
+    limpaExploreSemDado();
     document.getElementById("plot-subtitle").textContent = withYearRange(exploreSubtitleText(t));
     const series = buildExploreSeries();
 
@@ -5498,6 +6106,18 @@
 
     if (!series.length) {
       renderExploreLegend(series);
+      return;
+    }
+
+    // Selecao feita e nenhuma serie com dado (ver dadoDaSerie). Dois casos,
+    // como no Ranking: a conta nao existe, ou nao houve exportacao. Quem
+    // exportou com valor zero na medida (0 kg) TEM dado, e desenha a reta no
+    // zero, que e verdadeira.
+    if (!series.some((serie) => serie.dado === "ok")) {
+      renderExploreLegend(series);
+      mostrarExploreSemDado(series.some((serie) => serie.dado === "semDenominador")
+        ? textoSemDenominadorNaSerie()
+        : t.sem_dado_na_serie);
       return;
     }
 
@@ -5679,6 +6299,178 @@
 
   // ---- Sparkline: region-wide total export value per year ----
 
+  // Escopo geografico da tela corrente, com a MESMA guarda de orientacao que
+  // escopoDeProduto() tem. O comentario daqui dizia "espelhando
+  // escopoDeProduto()" e nao espelhava: faltava exatamente a guarda, que e a
+  // razao de ser daquela funcao.
+  //
+  // O seletor de escopo vive dentro de `#<view>-by-produto-group`, que
+  // aplicarOrientacao esconde na orientacao Municipios, e de
+  // `#composition-by-produto-group`, que setCompositionOrientation esconde
+  // fora da orientacao Produtos. Ler o estado com o seletor fora da tela
+  // fazia a FAIXA DE ANOS seguir um lugar que nada na tela nomeia:
+  //
+  //   view=ranking&rankorientation=produto&rankscope=Sorriso - MT
+  //   &medida=percapita, e um clique em "Municipios"
+  //
+  // deixava a faixa em US$ 23,3 mil (Sorriso) com "Total Amazonia Legal:
+  // US$ 2,4 mil" do lado. Fator de 10, e Sorriso nao aparece em lugar nenhum.
+  // Na Composicao em orientacao Estado a faixa dizia US$ 2,6 bi enquanto o
+  // grafico empilhava a regiao inteira, US$ 64,2 bi.
+  function escopoGeograficoDaTela(view = state.view) {
+    const escopo = {
+      ranking: state.rankingScope,
+      trends: state.trendsScope,
+      change: state.changeScope,
+      explore: state.exploreScope,
+      composition: state.compositionScope
+    }[view] || null;
+    if (!escopo) return null;
+
+    // A Composicao tem orientacao propria ("produto"/"estado") e por isso
+    // nao entra em orientacaoDaTela().
+    if (view === "composition") {
+      return state.compositionOrientation === "produto" ? escopo : null;
+    }
+    return orientacaoDaTela(view) === "municipio" ? null : escopo;
+  }
+
+  // A soma da selecao do Explorar, com a COBERTURA dela, ou null quando nao
+  // da para montar: nada escolhido, ou um nivel de carga tardia que ainda nao
+  // chegou. Devolver null faz a faixa cair para o recorte, e a cobertura cai
+  // junto. A selecao sem dado nenhum NAO devolve null: ver o comentario
+  // dentro da funcao, e o caso "Explorar/selecao sem dado..." da fumaca.
+  function somaDaSelecaoDoExplorar(campo) {
+    const porProduto = state.exploreOrientation !== "municipio";
+    const escolhidos = porProduto ? state.exploreProdutos : state.exploreMunis;
+    if (!escolhidos.length) return null;
+
+    let fonte = null;
+    let nivel = null;
+    if (!porProduto) fonte = exploreDataSource();
+    else {
+      nivel = nivelCategoria(state.exploreOrientation, state.exploreProdutoLevel);
+      // "pais" e um arquivo de 5 MB de carga tardia: a faixa nao o pede.
+      if (!isLazyLevel(nivel) || compositionIndexFor(nivel)) {
+        fonte = categoryRowsToProdutoMap(
+          scopeCompositionRows(nivel, state.exploreScope, state.uf));
+      }
+    }
+    if (!fonte) return null;
+
+    const porAno = new Map();
+    for (const chave of escolhidos) {
+      const anos = fonte.get(chave);
+      if (!anos) continue;
+      for (const [ano, v] of anos) if (v != null) porAno.set(ano, (porAno.get(ano) || 0) + v);
+    }
+    // Selecao sem dado NENHUM na categoria filtrada nao e motivo para cair
+    // para o recorte: a selecao E o recorte, e a resposta honesta e zero.
+    // Cair mostraria a curva da regiao enquanto a pessoa tem um municipio
+    // escolhido, e quem olha le como se fosse a fatia dele: Sorriso com
+    // "produtos minerais" dava uma faixa com forma e um tooltip de US$ 583,
+    // que e a regiao dividida pela populacao da regiao.
+    //
+    // `porAno` vazio vira serie de zeros, com a cobertura da selecao. O
+    // grafico ao lado tambem esta vazio, entao a faixa concorda com ele.
+
+    return {
+      serie: regionTotals.map((r) => ({ year: r.ano, bruto: porAno.get(r.ano) || 0 })),
+      // Orientacao por municipio: o numerador sao os municipios escolhidos, e
+      // a categoria da tela, se houver, ja esta aplicada dentro de
+      // exploreDataSource(). Orientacao por produto: o numerador sao as
+      // categorias escolhidas, e o denominador mundial tem que ser a soma do
+      // mundo DELAS, nao o mundo inteiro.
+      munis: porProduto ? null : escolhidos.slice(),
+      scope: state.exploreScope, uf: state.uf,
+      nivel: porProduto ? nivel : (state.exploreCategory != null ? state.exploreAggLevel : null),
+      categorias: porProduto ? escolhidos.slice()
+        : (state.exploreCategory != null ? [state.exploreCategory] : null)
+    };
+  }
+
+  // A fonte da faixa: a serie E a COBERTURA dela, decididas juntas.
+  //
+  // Elas decidiam separado, e as duas vezes que isso aconteceu a faixa
+  // dividiu uma coisa por outra. No Explorar, quando a selecao nao tinha dado
+  // na categoria escolhida, o numerador caia para a regiao e o denominador
+  // continuava somando os municipios selecionados: Sorriso, que nao exporta
+  // produtos minerais, aparecia com US$ 140,4 mil por habitante, que e a
+  // regiao inteira dividida pela populacao dele.
+  //
+  // Agora quem cai no numerador cai no denominador junto, porque e o mesmo
+  // objeto que diz as duas coisas. Os campos de cobertura descrevem
+  // exatamente o conjunto que `serie` somou:
+  //
+  //   munis       lista de municipios somados, ou null para "o escopo"
+  //   scope/uf    o escopo geografico, quando munis e null
+  //   nivel       o nivel das categorias somadas, se houver
+  //   categorias  as categorias somadas, ou null para "todos os produtos"
+  function fonteDaFaixa(campo, comControle) {
+    const regiao = () => ({
+      serie: regionTotals.map((r) => ({ year: r.ano, bruto: r[campo] })),
+      munis: null, scope: null, uf: null, nivel: null, categorias: null
+    });
+    // No Mapa a faixa mostra o valor absoluto da regiao (ver renderSparkline),
+    // e as linhas de composicao vem projetadas na medida corrente, que ali nao
+    // e a que a faixa desenha. Entao o Mapa fica no caminho da regiao.
+    if (!comControle) return regiao();
+
+    // No Explorar o recorte e uma SELECAO de varias linhas, e a faixa mostra
+    // a SOMA delas. As fontes sao as mesmas que o grafico usa, e vem sem
+    // dividir, que e o que esta funcao precisa.
+    if (state.view === "explore") {
+      const daSelecao = somaDaSelecaoDoExplorar(campo);
+      if (daSelecao) return daSelecao;
+    }
+
+    const scope = escopoGeograficoDaTela();
+    const { nivel, categoria } = escopoDeProduto();
+    if (!scope && !state.uf && categoria == null) return regiao();
+
+    const cobertura = {
+      munis: null, scope, uf: state.uf,
+      nivel: categoria != null ? nivel : null,
+      categorias: categoria != null ? [categoria] : null
+    };
+    const daSoma = (porAno) => ({
+      // Ano sem linha no recorte e zero de verdade: o recorte nao exportou
+      // naquele ano. Nao confundir com ano sem denominador.
+      serie: regionTotals.map((r) => ({ year: r.ano, bruto: porAno.get(r.ano) || 0 })),
+      ...cobertura
+    });
+
+    // SH4 nao sai de scopeCompositionRows: compositionIndexFor so conhece
+    // sec, sh2 e pais, e cai em sec. O filtro comparava um codigo de quatro
+    // digitos com nomes de secao, nao casava nada, e a faixa zerava em TODOS
+    // os anos, em valor e em quilo: no Ranking filtrado por soja ela dizia
+    // "US$ 0" com "US$ 21,1 bi" escrito ao lado.
+    if (cobertura.nivel === "sh4") {
+      // Ainda carregando: cai para a regiao, e a cobertura cai junto.
+      if (!productRanking) return regiao();
+      const porAno = new Map();
+      for (const r of sh4ScopeRows(state.uf, scope)) {
+        if (r.code !== categoria) continue;
+        porAno.set(r.ano, (porAno.get(r.ano) || 0) + r.valor);
+      }
+      return daSoma(porAno);
+    }
+
+    const nivelDasLinhas = categoria != null ? nivel : "sec";
+    // Nivel de carga tardia que ainda nao chegou: a faixa fica na regiao ate
+    // ele chegar, em vez de desenhar um recorte pela metade. Na pratica so
+    // acontece em link direto, porque escolher a categoria na interface ja
+    // teria baixado o nivel.
+    if (isLazyLevel(nivelDasLinhas) && !compositionIndexFor(nivelDasLinhas)) return regiao();
+
+    const porAno = new Map();
+    for (const r of scopeCompositionRows(nivelDasLinhas, scope, state.uf)) {
+      if (categoria != null && r.produto !== categoria) continue;
+      porAno.set(r.ano, (porAno.get(r.ano) || 0) + r.valor);
+    }
+    return daSoma(porAno);
+  }
+
   function renderSparkline() {
     // A faixa segue a MEDIDA escolhida, como o resto da tela. Ela vinha
     // sempre de `valor`, e o tooltip formatava esse número com a unidade da
@@ -5687,9 +6479,10 @@
     // curva absoluta, que não é a mesma coisa — a população da região cresceu
     // 39% na série, então por habitante a subida é bem menos íngreme.
     //
-    // O ESCOPO é a região inteira mesmo com um estado filtrado, como já era:
-    // esta faixa é o seletor de ano, não um gráfico do recorte. Por isso o
-    // denominador também é o da região.
+    // O ESCOPO segue o recorte da tela desde a issue #286 (ver fonteDaFaixa),
+    // e o denominador segue junto. Antes a faixa era sempre a região inteira,
+    // com o argumento de que ela é o seletor de ano e não um gráfico do
+    // recorte; o Bergallo pediu o comportamento do CEMPRE.
     // Numa tela sem o controle de medida (o Mapa) a faixa mostra o valor
     // absoluto: a medida continua guardada para quando a pessoa sair, mas
     // nada na tela explicaria um número por habitante ali.
@@ -5697,11 +6490,64 @@
     const campo = comControle ? campoMedida() : "valor";
     const relativa = comControle && medidaRelativa();
     sparkFormata = comControle ? fmtAbbrev : fmtAbbrevValor;
-    sparkSeries = regionTotals.map((r) => ({
-      year: r.ano,
+    // O denominador tem que cobrir o MESMO que o numerador, e agora que o
+    // numerador segue o recorte o denominador segue junto: o lugar do escopo
+    // para as medidas de lugar, a categoria para a fatia mundial. Antes de
+    // seguir, a faixa chegou a dividir a exportacao inteira da Amazonia pelo
+    // mundo de uma secao so, porque o numerador era a regiao e o denominador
+    // ja era a categoria. Numero plausivel e errado, e o desenho nao
+    // denunciava, so mudava de forma.
+    // O denominador le a COBERTURA que a fonte declarou, e nao o estado da
+    // tela: e isso que impede numerador e denominador de cobrirem coisas
+    // diferentes. Se a fonte caiu para a regiao, a cobertura caiu junto.
+    const fonte = fonteDaFaixa(campo, comControle);
+    // A cobertura do numerador da faixa, com a MESMA precedencia que
+    // denomDoEscopo usa: municipios somados, senao o escopo, senao a UF,
+    // senao a regiao. Escrever as duas listas separadas foi o erro: a
+    // declaracao olhava `munis` e `uf` e esquecia `scope`, entao com um
+    // municipio em escopo o numerador dizia "tudo", o denominador dizia
+    // "munis=aquele municipio", e a checagem recusava uma divisao legitima.
+    // A faixa sumia da tela em 84 de 336 combinacoes, em per capita e em
+    // % do PIB, e nenhum dos 149 casos da fumaca combinava escopo de
+    // municipio com medida relativa.
+    const cobDaFaixa = (f) => cob(
+      f.munis ? { munis: f.munis }
+        : (f.scope ? { munis: [f.scope] } : (f.uf ? { uf: f.uf } : null)),
+      f.categorias ? { nivel: f.nivel, categorias: f.categorias } : null);
+    const denomDaFaixa = (ano) => {
+      if (!comControle) return null;
+      if (state.medida === "mundial") {
+        if (!fonte.categorias) return denomMundial(null, null, ano);
+        // Varias categorias somadas em cima pedem a soma dos mundos delas
+        // embaixo. Dividir pelo mundo INTEIRO daria um numero menor com o
+        // mesmo rotulo, e a faixa ficaria em outra escala que o grafico.
+        let soma = 0;
+        for (const c of fonte.categorias) {
+          const d = denomMundial(fonte.nivel, c, ano);
+          if (!d) return null;
+          soma += d.v;
+        }
+        return comCobertura(soma, cob(null, { nivel: fonte.nivel, categorias: fonte.categorias }));
+      }
+      if (fonte.munis) {
+        // A soma dos denominadores dos MESMOS municipios que o numerador
+        // somou. Um sem denominador invalida a soma inteira: somar os outros
+        // daria uma razao com cobertura menor embaixo do que em cima.
+        let soma = 0;
+        for (const m of fonte.munis) {
+          const d = denomDe(m, ano);
+          if (!d) return null;
+          soma += d.v;
+        }
+        return comCobertura(soma, cob({ munis: fonte.munis }, null));
+      }
+      return denomDoEscopo(fonte.scope, fonte.uf, ano);
+    };
+    sparkSeries = fonte.serie.map((p) => ({
+      year: p.year,
       value: relativa
-        ? aplicaDenominador(r[campo], denomDoEscopo(null, null, r.ano))
-        : r[campo],
+        ? aplicaDenominador(p.bruto, denomDaFaixa(p.year), cobDaFaixa(fonte))
+        : p.bruto,
     }));
     // Ano sem denominador é buraco, não zero (ver normalizaDataSource). Ele
     // sai da escala, sai do traço e o tooltip ali diz que não há dado.
@@ -6070,9 +6916,9 @@
   function fmtAbbrev(x) {
     if (x === null || x === undefined || Number.isNaN(x)) return "";
     if (state.medida === "kg") return fmtAbbrevKg(x);
-    // % do PIB e porcentagem, nao dinheiro: sem o prefixo US$, e sem os
-    // patamares bi/mi/mil, que nao fazem sentido numa razao.
-    if (state.medida === "pib") return fmtPct(x);
+    // Porcentagem nao e dinheiro: sem o prefixo US$, e sem os patamares
+    // bi/mi/mil, que nao fazem sentido numa razao.
+    if (medidaEmPorcento()) return fmtPct(x);
     return fmtAbbrevValor(x);
   }
 
@@ -6104,7 +6950,7 @@
     if (state.medida === "kg") return fmtNumber(x) + " " + t.unit_kg;
     // Porcentagem nao leva prefixo de moeda. Antes este ramo caia no "US$ " e
     // o tooltip mostrava "US$ 232" para 232% do PIB.
-    if (state.medida === "pib") return fmtPct(x);
+    if (medidaEmPorcento()) return fmtPct(x);
     // E per capita diz de que unidade se trata, que e o ponto de um tooltip
     // com o numero cheio.
     if (state.medida === "percapita") return fmtNumber(x) + " " + t.unit_percapita;

@@ -65,10 +65,19 @@ Em uma frase: **arquitetura diz por quê, guia diz como, runbook diz o que rodar
   python3 web/_export/smoke_web.py web/
   ```
 
+  Se o playwright reclamar que o Chromium não existe num caminho com um número
+  de versão (o módulo pede uma build e a instalada é outra), aponte para a que
+  existe em vez de baixar outra:
+
+  ```sh
+  SMOKE_CHROME=~/Library/Caches/ms-playwright/chromium_headless_shell-<versão>/chrome-headless-shell-mac-arm64/chrome-headless-shell \
+    python3 web/_export/smoke_web.py web/
+  ```
+
   **Para acrescentar um caso**, o cabeçalho do arquivo lista o que um caso
   pode exigir além de `nome` e `query` (`passos`, `aviso_comeca`,
-  `linhas_minimo`, `linhas_contem`, `spark_subcaminhos`, `spark_difere_de` e
-  os outros), e a regra de ouro: volte o código ao defeito e confirme que o
+  `linhas_minimo`, `linhas_contem`, `spark_subcaminhos`, `spark_difere_de`,
+  `spark_reta` e os outros), e a regra de ouro: volte o código ao defeito e confirme que o
   caso novo falha. Caso que não falha com o bug de volta não testa nada.
 
   **Para acrescentar um app**, some uma entrada ao dicionário `APPS` com
