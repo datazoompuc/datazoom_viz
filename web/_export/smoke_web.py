@@ -71,6 +71,13 @@ Além de `nome` e `query`, que todo caso tem:
     spark_reta          True exige o oposto: traço desenhado, com pelo menos
                         dois pontos, todos na mesma altura. Para a seleção que
                         não exportou nada, onde a faixa certa é o zero
+    eixo_zero           True quando a série certa é toda zero (conferido por
+                        fora): o eixo no piso é a resposta, e a guarda de eixo
+                        degenerado não vale para o caso
+    nao_vazio           True exige que a tela NÃO declare estado vazio. Sem
+                        isto, uma frase de vazio indevida dispensa as provas
+                        que a pegariam (piso de marcas, assinatura, eixo), e
+                        o Explorar quebrado em qualquer seleção passava 163/163
     cartoes_contem      pedaços de texto que têm que aparecer nos cartões de
                         Tendências, no formato "Nome = valor"
     eixo_cabe           True exige que nenhum rótulo do eixo Y saia do
@@ -185,9 +192,14 @@ SONDA_COMEX = """() => {
   // assimetria que impediu, desde a terceira revisao, escrever o caso da
   // seleção sem dado do Explorar: a tela dizia a verdade e a `verifica_comex`
   // reprovava por eixo degenerado.
-  const vazio = !!document.querySelector(
+  //
+  // So o que esta VISIVEL. A frase de vazio fica no DOM quando se sai da tela
+  // (o painel so e escondido), e sem o filtro um percurso Explorar vazio ->
+  // Ranking marcava `vazio` com 15 linhas na tela, e as guardas que `vazio`
+  // desliga ficavam desligadas para a tela errada.
+  const vazio = [...document.querySelectorAll(
     '#ranking-rows .rank-vazio, #change-rows .rank-vazio, '
-    + '#trends-grid .rank-vazio, #explore-vazio');
+    + '#trends-grid .rank-vazio, #explore-vazio')].some(visivel);
   return {
     marcas: svg + html,
     topo: eixo.length ? eixo[0].t : null,
@@ -222,6 +234,7 @@ SONDA_COMEX = """() => {
     // por tamanho, e era justamente nele que o formato errava: por habitante
     // abaixo de US$ 1 virava "US$ 0", indistinguível de não ter exportado.
     linhas: [...document.querySelectorAll('#ranking-rows .rank-row, #change-rows .change-row, .rank-vazio')]
+      .filter(visivel)
       .map(e => e.textContent.replace(/\\s+/g, ' ').trim()).join(' | '),
     // A CONTAGEM de linhas, separada do piso de marcas. O piso não serve
     // aqui: uma Variação sem nenhuma linha ainda tem a legenda e os
@@ -642,6 +655,101 @@ def casos_comex():
                  "&explorecategory=Produtos+minerais",
         "linhas_contem": ["Nada exportado com estes filtros, em nenhum ano"],
         "spark_reta": True,
+    })
+
+    # O estado vazio não pode aparecer onde há dado. Os dois padrões: sem
+    # eles, trocar a condição do Explorar por `if (true)` passava 163/163.
+    casos.append({
+        "nome": "Explorar/padrao desenha",
+        "query": "lang=pt&view=explore&medida=valor&year=2023",
+        "nao_vazio": True,
+    })
+    # A frase de vazio fica no DOM ao sair da tela. Este percurso é o da
+    # revisão: sem o filtro de visibilidade na sonda, o Ranking com 15 linhas
+    # contava como vazio.
+    casos.append({
+        "nome": "Explorar vazio e depois Ranking nao conta como vazio",
+        "query": "lang=pt&view=explore&medida=valor&year=2023"
+                 "&munis=Sorriso+-+MT&exploreagglevel=sec"
+                 "&explorecategory=Produtos+minerais",
+        "passos": [("clique", "#view-ranking")],
+        "nao_vazio": True,
+    })
+    casos.append({
+        "nome": "Tendencias/padrao desenha",
+        "query": "lang=pt&view=trends&medida=valor&year=2023",
+        "nao_vazio": True,
+    })
+
+    # Peri Mirim exportou US$ 555.690 (SH4 3507, 2009 a 2016) com 0 kg
+    # declarado. Em quilo a resposta verdadeira é a reta no zero; a primeira
+    # versão do estado vazio decidia por `v > 0` e dizia "Nada exportado".
+    casos.append({
+        "nome": "Explorar/quilo zero declarado nao e falta de exportacao",
+        "query": "lang=pt&view=explore&medida=kg&year=2014&munis=Peri+Mirim+-+MA",
+        "nao_vazio": True,
+        "eixo_zero": True,
+    })
+
+    # "Transações especiais" não tem BACI em ano nenhum, e exportou US$ 178,9
+    # mi em 2012. Na orientação Produtos não há categoria em
+    # escopoDeProduto(), e o Explorar dizia "Nada exportado".
+    casos.append({
+        "nome": "Explorar/produto sem BACI nao vira nada exportado",
+        "query": "lang=pt&view=explore&medida=mundial&year=2012"
+                 "&exploreorientation=produto&exploreprodutolevel=sec"
+                 "&exploreprodutos=Transa%C3%A7%C3%B5es+especiais",
+        "linhas_contem": ["Sem comércio mundial do BACI para essa categoria."],
+    })
+
+    # Explorar e Tendências desenham a série inteira e decidiam o motivo pelo
+    # ano do slider: com ele em 2025 diziam "Sem comércio mundial do BACI
+    # para 2025", quando a causa é a categoria. Frase inteira, que separa os
+    # dois motivos.
+    casos.append({
+        "nome": "Explorar/motivo nao depende do ano do slider",
+        "query": "lang=pt&view=explore&medida=mundial&year=2025"
+                 "&munis=Manaus+-+AM&exploreagglevel=sec"
+                 "&explorecategory=Transa%C3%A7%C3%B5es+especiais",
+        "linhas_contem": ["Sem comércio mundial do BACI para essa categoria."],
+    })
+    casos.append({
+        "nome": "Tendencias/motivo nao depende do ano do slider",
+        "query": "lang=pt&view=trends&medida=mundial&year=2025"
+                 "&trendsagglevel=sec&trendscategory=Transa%C3%A7%C3%B5es+especiais",
+        "linhas_contem": ["Sem comércio mundial do BACI para essa categoria."],
+    })
+
+    # Tendências sem exportação nenhuma ficava com a grade vazia e muda: o
+    # Acre não exportou "Armas e munições" em ano nenhum (0 linhas no .rds).
+    # Link publicado antes da correção de grafia da fonte. Sem NOMES_ANTIGOS
+    # ele cai calado em "Animais vivos", com o título dizendo isso. A faixa
+    # do Ranking segue a categoria, então o link velho tem que desenhar a
+    # MESMA faixa da grafia nova; `nao_no_titulo` sozinho passaria com
+    # qualquer terceiro título.
+    SECAO_ALIMENTOS = ("+das+ind{}trias+alimentares%3B+Bebidas%2C"
+                       "+l%C3%ADquidos+alco%C3%B3licos+e+vinagres%3B+Tabaco+e+seus"
+                       "+suced%C3%A2neos+manufaturados")
+    casos.append({
+        "nome": "Secao alimentos pela grafia nova",
+        "query": "lang=pt&view=ranking&medida=valor&year=2023&rankagglevel=sec"
+                 "&rankcategory=Produtos" + SECAO_ALIMENTOS.format("%C3%BAs"),
+        "nao_no_titulo": "Animais vivos",
+    })
+    casos.append({
+        "nome": "Link com a grafia antiga da secao continua valendo",
+        "query": "lang=pt&view=ranking&medida=valor&year=2023&rankagglevel=sec"
+                 "&rankcategory=Produtos" + SECAO_ALIMENTOS.format("%C3%BA"),
+        "nao_no_titulo": "Animais vivos",
+        "spark_igual_a": "Secao alimentos pela grafia nova",
+        "normaliza_extra": {"rankcategory"},
+    })
+    casos.append({
+        "nome": "Tendencias/sem exportacao diz",
+        "query": "lang=pt&view=trends&medida=valor&year=2015&state=AC"
+                 "&trendsagglevel=sec"
+                 "&trendscategory=Armas+e+muni%C3%A7%C3%B5es%3B+suas+partes+e+acess%C3%B3rios",
+        "linhas_contem": ["Nada exportado com estes filtros, em nenhum ano da série."],
     })
 
     # Os dois buracos que a terceira revisão independente usou para entrar.
@@ -1332,6 +1440,12 @@ def roda_app(pagina, base, app, cfg, falhas):
         # selecao que nao exportou nada fica no zero). Exige traço DESENHADO,
         # com pelo menos dois pontos: "nada desenhado" tambem tem menos de
         # duas alturas, e passaria por vacuidade.
+        if caso.get("nao_vazio") and r.get("vazio"):
+            falhas.append((f"{app}/{nome}",
+                           "a tela declarou estado vazio onde há o que desenhar: "
+                           + (r.get("linhas") or "")[:120], url))
+            continue
+
         if caso.get("spark_reta"):
             spark = r.get("spark", "")
             pontos = re.findall(r",(-?[\d.]+)", spark)
@@ -1382,7 +1496,11 @@ def roda_app(pagina, base, app, cfg, falhas):
                            + "; ".join(repr(p) for p in faltou), url))
             continue
 
-        problema = cfg["verifica"](r)
+        # `eixo_zero`: o caso declara que a série CERTA é toda zero, conferido
+        # por fora. Aí o eixo no piso é a resposta, e não o sintoma de soma NaN
+        # que a guarda procura. Só desliga essa guarda; `nao_vazio` continua
+        # exigindo que a tela desenhe.
+        problema = None if caso.get("eixo_zero") else cfg["verifica"](r)
         if problema:
             falhas.append((f"{app}/{nome}", problema, url))
             continue

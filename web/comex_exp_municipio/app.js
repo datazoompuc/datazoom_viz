@@ -128,7 +128,7 @@
       label_ranking_pais_nivel: "Filtrar por produto",
       label_ranking_pais_categoria: "Categoria",
       ranking_vazio: "Nada exportado com estes filtros, neste ano.",
-      explore_sem_dado: "Nada exportado com estes filtros, em nenhum ano da série.",
+      sem_dado_na_serie: "Nada exportado com estes filtros, em nenhum ano da série.",
       label_ranking_pais_sh4: "País de destino (indisponível em SH4)",
       ranking_pais_all: "Todos os países",
       agg_level_sh4_sem_pais: "Produto específico (SH4) — sem filtro de país",
@@ -168,6 +168,7 @@
       medida_mundial_sem_pais: "Não dá por Países: a fatia é do mundo de um produto, e o BACI não publica um total mundial por país de destino.",
       medida_sem_denominador: "Sem {serie} para {ano}. A série vai de {de} a {ate}{buracos}.",
       medida_sem_denominador_categoria: "Sem {serie} para essa categoria.",
+      medida_sem_denominador_anos: "Os anos com exportação ficam fora da série de {serie}, que vai de {de} a {ate}.",
       medida_sem_denominador_dados: "Sem {serie} nestes dados.",
       denom_buracos: ", sem {anos}",
       denom_esse_ano: "esse ano",
@@ -330,7 +331,7 @@
       label_ranking_pais_nivel: "Filter by product",
       label_ranking_pais_categoria: "Category",
       ranking_vazio: "Nothing exported under these filters, in this year.",
-      explore_sem_dado: "Nothing exported under these filters, in any year of the series.",
+      sem_dado_na_serie: "Nothing exported under these filters, in any year of the series.",
       label_ranking_pais_sh4: "Destination country (not available at HS4)",
       ranking_pais_all: "All countries",
       agg_level_sh4_sem_pais: "Specific product (HS4) — no country filter",
@@ -370,6 +371,7 @@
       medida_mundial_sem_pais: "Not available by Country: the share is of the world of a product, and BACI publishes no world total per destination country.",
       medida_sem_denominador: "No {serie} for {ano}. The series runs from {de} to {ate}{buracos}.",
       medida_sem_denominador_categoria: "No {serie} for that category.",
+      medida_sem_denominador_anos: "The years with exports fall outside the {serie} series, which runs from {de} to {ate}.",
       medida_sem_denominador_dados: "No {serie} in this data.",
       denom_buracos: ", except {anos}",
       denom_esse_ano: "that year",
@@ -1403,6 +1405,25 @@
   // explicação estava simplesmente errada — ali o motivo é a população só
   // começar em 2001 e o PIB em 2002. E citar 2023 na mão enferruja no dia em
   // que o IBGE publicar 2024.
+  // Para as telas que desenham a SERIE INTEIRA (Explorar, Tendencias), quando
+  // nenhum ponto tem denominador. textoSemDenominador(ano) decide o caso pelo
+  // ano do slider, que essas telas nao usam: com o slider em 2025 ela dizia
+  // "Sem comercio mundial do BACI para 2025" para "Transacoes especiais",
+  // cuja causa e a categoria, sem BACI em nenhum dos 28 anos. E a frase
+  // ficava velha ao mover o slider, que nao redesenha o Explorar.
+  function textoSemDenominadorNaSerie() {
+    const t = I18N[state.lang];
+    const d = denomAtual();
+    const serie = t["denom_serie_" + state.medida] || "";
+    if (!d || !d.anos.size) return t.medida_sem_denominador_dados.replace("{serie}", serie);
+    if (d.deProduto) return t.medida_sem_denominador_categoria.replace("{serie}", serie);
+    const anos = [...d.anos].sort((a, b) => a - b);
+    return t.medida_sem_denominador_anos
+      .replace("{serie}", serie)
+      .replace("{de}", anos[0])
+      .replace("{ate}", anos[anos.length - 1]);
+  }
+
   function textoSemDenominador(ano) {
     const t = I18N[state.lang];
     const d = denomAtual();
@@ -2661,8 +2682,24 @@
 
   // ---- State init from query string ----
 
+  // Nomes de secao que o app ja publicou e que mudaram por correcao de grafia
+  // da fonte (CORRECOES_ROTULO em data-raw/comex.R; as duas listas andam
+  // juntas). A URL leva o NOME da categoria, e um link compartilhado com a
+  // grafia velha caia calado em outra: "Animais vivos" nos seletores de uma
+  // categoria, o conjunto padrao em `exploreprodutos`. Troca de trecho, e nao
+  // de valor inteiro, para valer tambem nas listas separadas por "|".
+  const NOMES_ANTIGOS = [
+    ["Produtos das indútrias alimentares", "Produtos das indústrias alimentares"],
+    ["Produtos da sua dossociação", "Produtos da sua dissociação"],
+  ];
+
   function initState() {
     const params = new URLSearchParams(location.search);
+    for (const [chave, valor] of [...params]) {
+      let atual = valor;
+      for (const [antigo, novo] of NOMES_ANTIGOS) atual = atual.split(antigo).join(novo);
+      if (atual !== valor) params.set(chave, atual);
+    }
     const qLang = params.get("lang");
     const qYear = parseInt(params.get("year"), 10);
     const qView = params.get("view");
@@ -5637,6 +5674,18 @@
     return categoryRowsToMunicipioMap(index.byProduto.get(state.exploreCategory) || []);
   }
 
+  // Grade de Tendencias sem cartao nenhum. Os seletores (topKeysByTotal,
+  // computeTrendMunicipalities) so descartam chave com TODOS os valores nulos
+  // e guardam os zeros, entao lista vazia e uma de duas: nao houve exportacao
+  // (nenhuma chave com ano), ou houve e falta denominador em todo ano. Antes a
+  // grade ficava vazia e muda, por exemplo Acre com "Armas e municoes".
+  function textoTendenciasVazias(dataSource, daTela = () => true) {
+    for (const [chave, anos] of dataSource) {
+      if (daTela(chave) && anos.size) return textoSemDenominadorNaSerie();
+    }
+    return I18N[state.lang].sem_dado_na_serie;
+  }
+
   function renderTrends() {
     const t = I18N[state.lang];
     const grid = document.getElementById("trends-grid");
@@ -5652,7 +5701,7 @@
     // sao todos nulos (ver e4d9bdb), e sem denominador de categoria isso e
     // toda chave.
     if (medidaRelativa() && categoriaSemDenominadorNaSerie()) {
-      grid.innerHTML = `<div class="rank-vazio">${textoSemDenominador(state.year)}</div>`;
+      grid.innerHTML = `<div class="rank-vazio">${textoSemDenominadorNaSerie()}</div>`;
       return;
     }
 
@@ -5667,6 +5716,10 @@
         return;
       }
       const produtos = topKeysByTotal(dataSource, TOP_N);
+      if (!produtos.length) {
+        grid.innerHTML = `<div class="rank-vazio">${textoTendenciasVazias(dataSource)}</div>`;
+        return;
+      }
       grid.innerHTML = "";
       const frag = document.createDocumentFragment();
       for (const produto of produtos) {
@@ -5688,6 +5741,11 @@
     }
 
     const munis = computeTrendMunicipalities(TOP_N, dataSource);
+    if (!munis.length) {
+      const daUf = (m) => !state.uf || (municipioMeta.get(m) && municipioMeta.get(m).uf === state.uf);
+      grid.innerHTML = `<div class="rank-vazio">${textoTendenciasVazias(dataSource, daUf)}</div>`;
+      return;
+    }
     grid.innerHTML = "";
     const frag = document.createDocumentFragment();
     for (const municipio of munis) frag.appendChild(buildTrendCard(municipio, dataSource));
@@ -5888,6 +5946,20 @@
     return years;
   }
 
+  // O que a FONTE tem para uma entidade do Explorar, e nao o que os valores
+  // parecem dizer. Chave ausente e "nao exportou"; chave com todo ano null e
+  // "exportou, e falta o denominador" (ver normalizaDataSource); qualquer
+  // valor nao nulo, inclusive ZERO, e dado. A primeira versao do estado vazio
+  // decidia por `v > 0` e por escopoDeProduto(): dizia "Nada exportado" para
+  // quem exportou com 0 kg declarado (Peri Mirim, US$ 555.690) e, na
+  // orientacao Produtos, onde escopoDeProduto() nao tem categoria, para
+  // "Transacoes especiais" em % do mundo (US$ 178,9 mi em 2012).
+  function dadoDaSerie(yearMap) {
+    if (!yearMap || !yearMap.size) return "semDado";
+    for (const v of yearMap.values()) if (v !== null) return "ok";
+    return "semDenominador";
+  }
+
   function buildExploreSeries() {
     if (state.exploreOrientation !== "municipio") return buildExploreProdutoSeries();
 
@@ -5914,7 +5986,7 @@
       const values = state.exploreIndex && !undefinedIndex
         ? raw.map((v) => (v / first) * 100)
         : raw;
-      return { key: municipio, label: municipio, color: CATEGORY_COLORS[i % CATEGORY_COLORS.length], years: anos, values, undefinedIndex };
+      return { key: municipio, label: municipio, color: CATEGORY_COLORS[i % CATEGORY_COLORS.length], years: anos, values, undefinedIndex, dado: dadoDaSerie(yearMap) };
     });
   }
 
@@ -5950,7 +6022,7 @@
         label: categoryShortLabelFor(level, produto),
         fullLabel: categoryLabelFor(level, produto),
         color: CATEGORY_COLORS[i % CATEGORY_COLORS.length],
-        years: anos, values, undefinedIndex
+        years: anos, values, undefinedIndex, dado: dadoDaSerie(yearMap)
       };
     });
   }
@@ -6037,18 +6109,15 @@
       return;
     }
 
-    // Selecao feita e sem dado NENHUM. Pega os dois jeitos de nao ter dado,
-    // que buildExploreSeries produz diferente: sem denominador os anos sao
-    // FILTRADOS e a serie fica sem ponto (ver o filter de `anos` la); sem
-    // exportacao os anos ficam e os valores sao todos zero.
-    //
-    // Dois casos, como no Ranking: a conta nao existe, ou o zero e a resposta.
-    if (!series.some((serie) => serie.values.some((v) => v != null && v > 0))) {
+    // Selecao feita e nenhuma serie com dado (ver dadoDaSerie). Dois casos,
+    // como no Ranking: a conta nao existe, ou nao houve exportacao. Quem
+    // exportou com valor zero na medida (0 kg) TEM dado, e desenha a reta no
+    // zero, que e verdadeira.
+    if (!series.some((serie) => serie.dado === "ok")) {
       renderExploreLegend(series);
-      mostrarExploreSemDado(
-        medidaRelativa() && categoriaSemDenominadorNaSerie()
-          ? textoSemDenominador(state.year)
-          : t.explore_sem_dado);
+      mostrarExploreSemDado(series.some((serie) => serie.dado === "semDenominador")
+        ? textoSemDenominadorNaSerie()
+        : t.sem_dado_na_serie);
       return;
     }
 
