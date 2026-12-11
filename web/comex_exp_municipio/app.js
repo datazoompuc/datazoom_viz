@@ -128,6 +128,7 @@
       label_ranking_pais_nivel: "Filtrar por produto",
       label_ranking_pais_categoria: "Categoria",
       ranking_vazio: "Nada exportado com estes filtros, neste ano.",
+      explore_sem_dado: "Nada exportado com estes filtros, em nenhum ano da série.",
       label_ranking_pais_sh4: "País de destino (indisponível em SH4)",
       ranking_pais_all: "Todos os países",
       agg_level_sh4_sem_pais: "Produto específico (SH4) — sem filtro de país",
@@ -166,6 +167,8 @@
       medida_mundial_caiu_pais: "A medida voltou para Valor: a fatia é do mundo de um produto, e o BACI não publica um total mundial por país de destino.",
       medida_mundial_sem_pais: "Não dá por Países: a fatia é do mundo de um produto, e o BACI não publica um total mundial por país de destino.",
       medida_sem_denominador: "Sem {serie} para {ano}. A série vai de {de} a {ate}{buracos}.",
+      medida_sem_denominador_categoria: "Sem {serie} para essa categoria.",
+      medida_sem_denominador_dados: "Sem {serie} nestes dados.",
       denom_buracos: ", sem {anos}",
       denom_esse_ano: "esse ano",
       denom_serie_percapita: "população do IBGE",
@@ -327,6 +330,7 @@
       label_ranking_pais_nivel: "Filter by product",
       label_ranking_pais_categoria: "Category",
       ranking_vazio: "Nothing exported under these filters, in this year.",
+      explore_sem_dado: "Nothing exported under these filters, in any year of the series.",
       label_ranking_pais_sh4: "Destination country (not available at HS4)",
       ranking_pais_all: "All countries",
       agg_level_sh4_sem_pais: "Specific product (HS4) — no country filter",
@@ -365,6 +369,8 @@
       medida_mundial_caiu_pais: "The measure went back to Value: the share is of the world of a product, and BACI publishes no world total per destination country.",
       medida_mundial_sem_pais: "Not available by Country: the share is of the world of a product, and BACI publishes no world total per destination country.",
       medida_sem_denominador: "No {serie} for {ano}. The series runs from {de} to {ate}{buracos}.",
+      medida_sem_denominador_categoria: "No {serie} for that category.",
+      medida_sem_denominador_dados: "No {serie} in this data.",
       denom_buracos: ", except {anos}",
       denom_esse_ano: "that year",
       denom_serie_percapita: "IBGE population",
@@ -1312,12 +1318,23 @@
   // para impedir, e `null` ja quer dizer "nao ha o que mostrar" em todo o
   // app. O console.error e para quem estiver desenvolvendo; na tela sai o
   // mesmo traco de sempre.
-  // A independencia dos dois lados e o que faz esta checagem valer: a
-  // cobertura do numerador vem de QUEM MONTOU as linhas e a do denominador
-  // vem de quem o produziu. Enquanto o numerador a reconstruia chamando
-  // escopoDeProduto(), que e a mesma funcao que os denominadores consultam,
-  // os dois concordavam mesmo com a fonte errada e a checagem era
-  // decorativa. Nao volte a derivar cobertura de numerador aqui dentro.
+  // A independencia dos dois lados e o que faz esta checagem valer, e ela NAO
+  // vale em todo lugar. Onde a cobertura do numerador vem de QUEM MONTOU as
+  // linhas (renderRankingProdutoRows passa `produtoDasLinhas`, fonteDaFaixa
+  // devolve serie e cobertura juntas), os dois lados sao independentes e a
+  // checagem morde: foi assim que o total contaminado da faixa foi pego.
+  //
+  // Em tres lugares ela e DECORATIVA, e e honesto dizer quais: normalizaValor,
+  // cobDoMunicipio e renderRankingFromRows derivam a cobertura de produto
+  // chamando escopoDeProduto(), que e a mesma funcao que o denominador
+  // consulta, entao os dois concordam por construcao. Ali a concordancia nao
+  // e acidente: as linhas foram montadas filtrando por aquela mesma
+  // categoria, e os dois lados descrevem o mesmo filtro de proposito. O que
+  // a checagem nao pode fazer nesses tres e pegar um erro DENTRO do
+  // escopoDeProduto, e foi exatamente onde moraram quatro achados da segunda
+  // revisao. Eles foram consertados na propria funcao, que e onde da.
+  //
+  // Nao acrescente caminho novo que derive cobertura de numerador assim.
   //
   // Testado dos dois lados: com o defeito do total contaminado reinstalado,
   // esta funcao recusa e escreve "o numerador cobre tudo e o denominador
@@ -1389,7 +1406,31 @@
   function textoSemDenominador(ano) {
     const t = I18N[state.lang];
     const d = denomAtual();
-    if (!d || !d.anos.size) return t.medida_sem_denominador;
+    // Sem o bloco no arquivo, `anos` vem vazio e esta funcao devolvia o
+    // TEMPLATE, com "{serie}" e "{ano}" literais na tela. Acontece servindo
+    // este app.js com um denominadores.json defasado, isto e, deploy torto.
+    if (!d || !d.anos.size) {
+      return t.medida_sem_denominador_dados
+        .replace("{serie}", t["denom_serie_" + state.medida] || "");
+    }
+
+    // Sao DOIS casos, e a frase dizia sempre o primeiro: ou o ANO esta fora
+    // da serie do denominador, ou o ano existe e e a CATEGORIA que o
+    // denominador nao cobre. No segundo caso a frase afirmava "Sem comercio
+    // mundial do BACI para 2012. A serie vai de 1997 a 2024", recusando um
+    // ano que ela mesma dizia ter.
+    //
+    // Nao nomeia a categoria, pelo mesmo motivo de `denom_esse_ano`: o nome
+    // de um SH4 tem 203 caracteres no 8524, o nome curto corta no meio de uma
+    // palavra dentro da frase, e o titulo logo acima ja diz qual categoria
+    // esta selecionada.
+    if (d.anos.has(ano) && d.deProduto) {
+      const { categoria } = escopoDeProduto();
+      if (categoria != null) {
+        return t.medida_sem_denominador_categoria
+          .replace("{serie}", t["denom_serie_" + state.medida] || "");
+      }
+    }
     const anos = [...d.anos].sort((a, b) => a - b);
     const de = anos[0];
     const ate = anos[anos.length - 1];
@@ -1408,6 +1449,20 @@
       .replace("{buracos}", lacunas.length
         ? t.denom_buracos.replace("{anos}", lacunas.join(", "))
         : "");
+  }
+
+  // A categoria filtrada nao tem denominador em NENHUM ano da serie. E outra
+  // pergunta que "este ano nao tem": o SH4 0308 tem BACI em alguns anos e nao
+  // em outros, e bloquear a Tendencias por causa de UM ano seria recusa
+  // indevida, com a serie parcial perfeitamente desenhavel. A Tendencias
+  // desenha serie, nao ano, e por isso nao usa denominadorPronto.
+  function categoriaSemDenominadorNaSerie() {
+    const d = denomAtual();
+    if (!d || !d.deProduto) return false;
+    const { nivel, categoria } = escopoDeProduto();
+    if (categoria == null) return false;
+    for (const ano of d.anos) if (denomMundial(nivel, categoria, ano)) return false;
+    return true;
   }
 
   function anoSemDenominador(ano) {
@@ -2801,10 +2856,16 @@
         document.fullscreenElement ? t.btn_fullscreen_sair : t.btn_fullscreen;
     });
 
-    document.getElementById("medida-valor").addEventListener("click", () => setMedida("valor"));
-    document.getElementById("medida-kg").addEventListener("click", () => setMedida("kg"));
-    document.getElementById("medida-percapita").addEventListener("click", () => setMedida("percapita"));
-    document.getElementById("medida-pib").addEventListener("click", () => setMedida("pib"));
+    // Um listener por botao deixava o quinto de fora: eram quatro linhas para
+    // cinco botoes, e "% do mundo" ficava inerte, alcancavel so por
+    // `medida=` na URL. Dezoito commits, 151 casos de fumaca e quatro
+    // revisoes depois, ninguem havia clicado nele, porque a suite inteira
+    // chega na medida pela query. O `data-medida` ja estava no HTML dos cinco
+    // e nada o lia; agora ele e a fonte, e botao novo passa a funcionar sem
+    // precisar de linha nova aqui.
+    for (const b of document.querySelectorAll("#medida-toggle button[data-medida]")) {
+      b.addEventListener("click", () => setMedida(b.dataset.medida));
+    }
     aplicarMedida();
 
     document.getElementById("play-btn").addEventListener("click", togglePlay);
@@ -3947,6 +4008,23 @@
   // product/category, render the current year's top-N as ranked bars.
   function renderRankingFromRows(t, allRows) {
     if (!denominadorPronto(RANKING_IDS.rows, mostrarRankingSemDenominador)) return;
+
+    // A CATEGORIA sem denominador, que `denominadorPronto` nao pega: ele olha
+    // o buraco de ANO do denominador, e aqui os anos estao todos presentes.
+    // "Transacoes especiais" e a unica secao da COMEX sem equivalente no
+    // BACI, e sem esta guarda normalizaPorMunicipio descartava todas as
+    // linhas e a tela AFIRMAVA "Nada exportado com estes filtros, neste ano".
+    // Falso: a secao exportou US$ 178,9 mi em 2012, em 17 municipios. O que
+    // nao existe e a conta, e textoSemDenominador ja sabe dizer isso. Mesma
+    // guarda que renderChange ganhou, e o Ranking e a tela de ABERTURA.
+    //
+    // `null, null` de proposito: para a fatia mundial denomDoEscopo ignora o
+    // lugar e pergunta pela categoria (o ramo `d.deProduto`), e passar
+    // state.rankingScope aqui reintroduziria o escopo escondido do achado 3.
+    if (medidaRelativa() && !denomDoEscopo(null, null, state.year)) {
+      mostrarRankingSemDenominador();
+      return;
+    }
 
     const numerador = allRows
       .filter((r) => r.ano === state.year)
@@ -5567,6 +5645,17 @@
     // show top-N product categories, for one município/estado/região.
     if (!denominadorCarregado(carregandoNoContainer("trends-grid"))) return;
 
+    // Sem isto a Tendencias nao desenhava cartao nenhum E nao dizia nada: a
+    // grade ficava simplesmente vazia, que e o pior dos tres estados. O
+    // Ranking dizia algo falso e a Variacao dizia a coisa certa; aqui nao
+    // havia o que ler. computeTrendMunicipalities descarta chave cujos valores
+    // sao todos nulos (ver e4d9bdb), e sem denominador de categoria isso e
+    // toda chave.
+    if (medidaRelativa() && categoriaSemDenominadorNaSerie()) {
+      grid.innerHTML = `<div class="rank-vazio">${textoSemDenominador(state.year)}</div>`;
+      return;
+    }
+
     if (state.trendsOrientation !== "municipio") {
       const level = nivelCategoria(state.trendsOrientation, state.trendsProdutoLevel);
       const dataSource = trendsFonteNaMedida();
@@ -5881,10 +5970,36 @@
     loadingDiv.innerHTML = loadingMarkup();
   }
 
+  // O Explorar era a UNICA das quatro telas de dado que ficava muda: com uma
+  // selecao sem dado nenhum ela limpava o svg e nao escrevia nada, e a pessoa
+  // ficava com um painel branco sem saber se nao exportou ou se o app quebrou.
+  // Esconde o svg em vez de desenhar overlay, porque #explore-chart-area e um
+  // bloco e a .rank-vazio ja e o bloco legivel que as outras telas usam.
+  function mostrarExploreSemDado(texto) {
+    const svg = document.getElementById("explore-svg");
+    svg.innerHTML = "";
+    svg.style.display = "none";
+    let div = document.getElementById("explore-vazio");
+    if (!div) {
+      div = document.createElement("div");
+      div.id = "explore-vazio";
+      div.className = "rank-vazio";
+      document.getElementById("explore-chart-area").appendChild(div);
+    }
+    div.textContent = texto;
+  }
+
+  function limpaExploreSemDado() {
+    const div = document.getElementById("explore-vazio");
+    if (div) div.remove();
+    document.getElementById("explore-svg").style.display = "";
+  }
+
   function renderExplore() {
     const svg = document.getElementById("explore-svg");
     const t = I18N[state.lang];
     if (!denominadorCarregado(mostrarCarregandoExplore)) return;
+    limpaExploreSemDado();
     document.getElementById("plot-subtitle").textContent = withYearRange(exploreSubtitleText(t));
     const series = buildExploreSeries();
 
@@ -5919,6 +6034,21 @@
 
     if (!series.length) {
       renderExploreLegend(series);
+      return;
+    }
+
+    // Selecao feita e sem dado NENHUM. Pega os dois jeitos de nao ter dado,
+    // que buildExploreSeries produz diferente: sem denominador os anos sao
+    // FILTRADOS e a serie fica sem ponto (ver o filter de `anos` la); sem
+    // exportacao os anos ficam e os valores sao todos zero.
+    //
+    // Dois casos, como no Ranking: a conta nao existe, ou o zero e a resposta.
+    if (!series.some((serie) => serie.values.some((v) => v != null && v > 0))) {
+      renderExploreLegend(series);
+      mostrarExploreSemDado(
+        medidaRelativa() && categoriaSemDenominadorNaSerie()
+          ? textoSemDenominador(state.year)
+          : t.explore_sem_dado);
       return;
     }
 
@@ -6100,23 +6230,47 @@
 
   // ---- Sparkline: region-wide total export value per year ----
 
-  // Escopo geografico da tela corrente, espelhando escopoDeProduto().
+  // Escopo geografico da tela corrente, com a MESMA guarda de orientacao que
+  // escopoDeProduto() tem. O comentario daqui dizia "espelhando
+  // escopoDeProduto()" e nao espelhava: faltava exatamente a guarda, que e a
+  // razao de ser daquela funcao.
+  //
+  // O seletor de escopo vive dentro de `#<view>-by-produto-group`, que
+  // aplicarOrientacao esconde na orientacao Municipios, e de
+  // `#composition-by-produto-group`, que setCompositionOrientation esconde
+  // fora da orientacao Produtos. Ler o estado com o seletor fora da tela
+  // fazia a FAIXA DE ANOS seguir um lugar que nada na tela nomeia:
+  //
+  //   view=ranking&rankorientation=produto&rankscope=Sorriso - MT
+  //   &medida=percapita, e um clique em "Municipios"
+  //
+  // deixava a faixa em US$ 23,3 mil (Sorriso) com "Total Amazonia Legal:
+  // US$ 2,4 mil" do lado. Fator de 10, e Sorriso nao aparece em lugar nenhum.
+  // Na Composicao em orientacao Estado a faixa dizia US$ 2,6 bi enquanto o
+  // grafico empilhava a regiao inteira, US$ 64,2 bi.
   function escopoGeograficoDaTela(view = state.view) {
-    return {
+    const escopo = {
       ranking: state.rankingScope,
       trends: state.trendsScope,
       change: state.changeScope,
       explore: state.exploreScope,
       composition: state.compositionScope
     }[view] || null;
+    if (!escopo) return null;
+
+    // A Composicao tem orientacao propria ("produto"/"estado") e por isso
+    // nao entra em orientacaoDaTela().
+    if (view === "composition") {
+      return state.compositionOrientation === "produto" ? escopo : null;
+    }
+    return orientacaoDaTela(view) === "municipio" ? null : escopo;
   }
 
-  // A soma da selecao do Explorar, ou null quando nao da para montar (nada
-  // escolhido, ou um nivel de carga tardia que ainda nao chegou).
   // A soma da selecao do Explorar, com a COBERTURA dela, ou null quando nao
-  // da para montar (nada escolhido, nivel de carga tardia que ainda nao
-  // chegou, ou a selecao sem dado nenhum na categoria filtrada). Devolver
-  // null faz a faixa cair para o recorte, e a cobertura cai junto.
+  // da para montar: nada escolhido, ou um nivel de carga tardia que ainda nao
+  // chegou. Devolver null faz a faixa cair para o recorte, e a cobertura cai
+  // junto. A selecao sem dado nenhum NAO devolve null: ver o comentario
+  // dentro da funcao, e o caso "Explorar/selecao sem dado..." da fumaca.
   function somaDaSelecaoDoExplorar(campo) {
     const porProduto = state.exploreOrientation !== "municipio";
     const escolhidos = porProduto ? state.exploreProdutos : state.exploreMunis;
