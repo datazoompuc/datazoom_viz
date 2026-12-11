@@ -285,23 +285,39 @@ if (any(base$ano_parcial)) {
 }
 
 # ---- Correcoes de rotulo da fonte ----
-# A tabela auxiliar do MDIC (NO_SEC_PT, via aux2) traz "indútrias" na secao dos
-# capitulos 16 a 24. E erro de digitacao da FONTE, e ele aparece na tela do app.
+# A tabela auxiliar do MDIC (NO_SEC_PT e NO_SEC_EN, via aux2) traz erros de
+# digitacao em nomes de secao, e eles aparecem na tela do app:
+#   capitulos 16 a 24: "indútrias" (indústrias);
+#   capitulo 15: "dossociação" (dissociação) e, em ingles, "clevage" (cleavage),
+#   que e "their cleavage products" no texto oficial do SH.
 # Corrigido aqui, onde os rotulos entram na base, e nao no export: assim
-# qualquer consumidor da base recebe o nome certo, nao so o app web.
+# qualquer consumidor da base recebe o nome certo, nao so o app web. O app
+# aceita a grafia antiga em links ja publicados (NOMES_ANTIGOS no app.js), e as
+# duas listas tem que andar juntas.
 #
 # O stop() e para o dia em que o MDIC corrigir: sem ele a entrada viraria
 # codigo morto silencioso, procurando um texto que nao existe mais.
-CORRECOES_SEC_PT <- c(
-  "Produtos das indútrias alimentares; Bebidas, líquidos alcoólicos e vinagres; Tabaco e seus sucedâneos manufaturados" =
-    "Produtos das indústrias alimentares; Bebidas, líquidos alcoólicos e vinagres; Tabaco e seus sucedâneos manufaturados"
+CORRECOES_ROTULO <- list(
+  sec_pt = c(
+    "Produtos das indútrias alimentares; Bebidas, líquidos alcoólicos e vinagres; Tabaco e seus sucedâneos manufaturados" =
+      "Produtos das indústrias alimentares; Bebidas, líquidos alcoólicos e vinagres; Tabaco e seus sucedâneos manufaturados",
+    "Gorduras e óleos animais ou vegetais; Produtos da sua dossociação; Gorduras alimentares elaboradas; Ceras de origem animal ou vegetal" =
+      "Gorduras e óleos animais ou vegetais; Produtos da sua dissociação; Gorduras alimentares elaboradas; Ceras de origem animal ou vegetal"
+  ),
+  sec_en = c(
+    "Animal or vegetable fats and oils and their clevage products; Prepared edible fats; Animal or vegetable waxes" =
+      "Animal or vegetable fats and oils and their cleavage products; Prepared edible fats; Animal or vegetable waxes"
+  )
 )
-for (errado in names(CORRECOES_SEC_PT)) {
-  if (!any(base$sec_pt == errado, na.rm = TRUE)) {
-    stop("a correcao de rotulo nao achou mais ", substr(errado, 1, 45),
-         "...: a fonte pode ter corrigido. Confira e tire a entrada de CORRECOES_SEC_PT.")
+for (coluna in names(CORRECOES_ROTULO)) {
+  correcoes <- CORRECOES_ROTULO[[coluna]]
+  for (errado in names(correcoes)) {
+    if (!any(base[[coluna]] == errado, na.rm = TRUE)) {
+      stop("a correcao de rotulo nao achou mais ", substr(errado, 1, 45), "... em ", coluna,
+           ": a fonte pode ter corrigido. Confira e tire a entrada de CORRECOES_ROTULO.")
+    }
+    base[[coluna]][base[[coluna]] == errado] <- correcoes[[errado]]
   }
-  base$sec_pt[base$sec_pt == errado] <- CORRECOES_SEC_PT[[errado]]
 }
 
 # Checagens

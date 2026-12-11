@@ -20,7 +20,7 @@ O último ano vem do `available_time` do manifest do `datazoom.amazonia` (`ano_i
 
 O servidor do MDIC (balanca.mdic.gov.br) costuma derrubar conexões em arquivos grandes. Por isso os downloads usam o curl do sistema, que retoma de onde caiu e repete em caso de erro, e o script tenta cada ano até 5 vezes. Os anos já baixados ficam guardados, então, se o script parar em algum ano, basta rodar de novo na mesma sessão do R.
 
-O script para sem gravar se a grafia errada que ele corrige (ver "Rótulo corrigido" abaixo) não aparecer mais nos nomes do MDIC. Isso quer dizer que a fonte foi consertada: apague a entrada correspondente de `CORRECOES_SEC_PT` e rode de novo.
+O script para sem gravar se uma grafia errada que ele corrige (ver "Rótulos corrigidos" abaixo) não aparecer mais nos nomes do MDIC. Isso quer dizer que a fonte foi consertada: apague a entrada correspondente de `CORRECOES_ROTULO` (e de `NOMES_ANTIGOS` no `app.js` só se não houver mais link publicado com a grafia velha) e rode de novo.
 
 O script precisa do `datazoom.amazonia` com o PR "Comex resolver migration" (#354), já no master: o ano final e a URL dos arquivos de nomes do MDIC (linha `comex_dic` do manifest) são lidos com funções internas do pacote (`:::`).
 
@@ -54,7 +54,7 @@ Os nomes de produto vêm do `NCM_SH.csv`, os de país do `PAIS.csv` e os de muni
 
   Isso vira ruído visível em qualquer indicador que compare a exportação com a economia local. Dividindo pelo PIB municipal, Tupirama (TO) dá 571% em 2023 e 29 municípios passam de 100% (a mediana é 8%). Parte disso é real, porque exportação é valor bruto e PIB é valor adicionado; parte é a sede do exportador.
 - **Os totais por UF não batem com os do módulo "Dados Gerais" do MDIC**, e isso é esperado: lá a atribuição é ao estado PRODUTOR, aqui é à sede do exportador. O próprio MDIC diz que os dois módulos têm metodologias distintas e não devem ser comparados ([FAQ, item 10](https://www.gov.br/mdic/pt-br/assuntos/comercio-exterior/estatisticas/perguntas-frequentes-faq/12-por-que-a)).
-- **Rótulo corrigido.** O MDIC publica a seção dos capítulos 16 a 24 como "Produtos das indútrias alimentares; ...", sem o s. O script troca para "indústrias" em `sec_pt`, antes das checagens (`CORRECOES_SEC_PT` em `comex.R`). Nada mais é alterado nos nomes da fonte.
+- **Rótulos corrigidos.** O MDIC publica três erros de digitação em nomes de seção: "indútrias" (capítulos 16 a 24) e "dossociação" (capítulo 15) em `sec_pt`, e "clevage" (capítulo 15) em `sec_en`. O script corrige para "indústrias", "dissociação" e "cleavage" antes das checagens (`CORRECOES_ROTULO` em `comex.R`). Nada mais é alterado nos nomes da fonte.
 - **Município só existe até SH4.** O MDIC não publica o detalhe municipal abaixo disso, para preservar o sigilo da pessoa jurídica.
 
 ## Arquivos em `data/`
