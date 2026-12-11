@@ -44,6 +44,27 @@ jobs:
             python3 -c "import json,sys; json.load(open(sys.argv[1]))" "$f" || { echo "Invalid JSON: $f"; exit 1; }
           done
 
+      # O R grava como texto ("<e2><80><a6>") o byte que nao sabe decodificar,
+      # e o resultado e JSON valido: o passo acima nao pega. Aconteceu na #291,
+      # em 182 rotulos do mapa, e passou pelas 163 combinacoes da fumaca porque
+      # nenhum caso le aqueles rotulos. Dois ou mais <xx> seguidos e assinatura
+      # disso; nenhum arquivo legitimo dos apps tem esse padrao.
+      - name: Nenhum byte gravado como texto
+        run: |
+          python3 - <<'EOF'
+          import pathlib, re, sys
+          padrao = re.compile(r"(?:<[0-9a-f]{2}>){2,}")
+          ruins = 0
+          for f in sorted(pathlib.Path("_site").rglob("*")):
+              if f.suffix not in (".json", ".geojson"):
+                  continue
+              achados = padrao.findall(f.read_text(encoding="utf-8"))
+              if achados:
+                  ruins += 1
+                  print(f"::error file={f}::{len(achados)} sequencia(s) de bytes gravados como texto, ex. {achados[0]}")
+          sys.exit(1 if ruins else 0)
+          EOF
+
       - name: Validate JS syntax
         run: |
           set -e
