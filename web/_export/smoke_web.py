@@ -720,8 +720,6 @@ def casos_comex():
         "linhas_contem": ["Sem comércio mundial do BACI para essa categoria."],
     })
 
-    # Tendências sem exportação nenhuma ficava com a grade vazia e muda: o
-    # Acre não exportou "Armas e munições" em ano nenhum (0 linhas no .rds).
     # Link publicado antes da correção de grafia da fonte. Sem NOMES_ANTIGOS
     # ele cai calado em "Animais vivos", com o título dizendo isso. A faixa
     # do Ranking segue a categoria, então o link velho tem que desenhar a
@@ -744,6 +742,64 @@ def casos_comex():
         "spark_igual_a": "Secao alimentos pela grafia nova",
         "normaliza_extra": {"rankcategory"},
     })
+    SECAO_GORDURAS = ("Gorduras+e+%C3%B3leos+animais+ou+vegetais%3B+Produtos+da+sua"
+                      "+d{}ssocia%C3%A7%C3%A3o%3B+Gorduras+alimentares+elaboradas%3B"
+                      "+Ceras+de+origem+animal+ou+vegetal")
+    casos.append({
+        "nome": "Secao gorduras pela grafia nova",
+        "query": "lang=pt&view=ranking&medida=valor&year=2023&rankagglevel=sec"
+                 "&rankcategory=" + SECAO_GORDURAS.format("i"),
+        "nao_no_titulo": "Animais vivos",
+    })
+    casos.append({
+        "nome": "Link com a grafia antiga de gorduras continua valendo",
+        "query": "lang=pt&view=ranking&medida=valor&year=2023&rankagglevel=sec"
+                 "&rankcategory=" + SECAO_GORDURAS.format("o"),
+        "nao_no_titulo": "Animais vivos",
+        "spark_igual_a": "Secao gorduras pela grafia nova",
+        "normaliza_extra": {"rankcategory"},
+    })
+    # Sem denominador em NENHUM ano com exportação tem duas causas, e a frase
+    # tem que dizer a verdadeira. Os casos acima só exercitam "Transações
+    # especiais", em que a causa é a categoria; estes quatro são a outra.
+    # Grajaú só exportou em 2023, a lacuna da população: uma versão afirmava
+    # "fora da série, que vai de 2001 a 2026". Estreito só exportou em 2025,
+    # sem categoria nenhuma na tela, e ouvia "essa categoria". Acará exportou
+    # químicas, seção que TEM BACI, só em 2025 e 2026.
+    casos.append({
+        "nome": "Explorar/lacuna da populacao nomeia o ano",
+        "query": "lang=pt&view=explore&medida=percapita&year=2020&munis=Graja%C3%BA+-+MA",
+        "linhas_contem": ["Sem população do IBGE para 2023, o único ano com exportação nestes filtros."],
+    })
+    casos.append({
+        "nome": "Explorar/% do mundo sem categoria, exportacao fora do BACI",
+        "query": "lang=pt&view=explore&medida=mundial&year=2020&munis=Estreito+-+MA",
+        "linhas_contem": ["Sem comércio mundial do BACI para 2025, o único ano com exportação nestes filtros."],
+    })
+    casos.append({
+        "nome": "Explorar/categoria com BACI, exportacao so fora dele",
+        "query": "lang=pt&view=explore&medida=mundial&year=2020&munis=Acar%C3%A1+-+PA"
+                 "&exploreagglevel=sec&explorecategory=Produtos+das+ind%C3%BAstrias"
+                 "+qu%C3%ADmicas+ou+ind%C3%BAstrias+conexas",
+        "linhas_contem": ["Sem comércio mundial do BACI para 2025, 2026, os únicos anos com exportação nestes filtros."],
+    })
+    casos.append({
+        "nome": "Tendencias/produto, escopo que so exportou fora do BACI",
+        "query": "lang=pt&view=trends&medida=mundial&year=2020&trendsorientation=produto"
+                 "&trendsprodutolevel=sec&trendsscope=Estreito+-+MA",
+        "linhas_contem": ["Sem comércio mundial do BACI para 2025, o único ano com exportação nestes filtros."],
+    })
+
+    # Escala log com a série toda zero: o log quebra a linha em todo zero, e
+    # sobrava a moldura sem linha e sem frase.
+    casos.append({
+        "nome": "Explorar/log com tudo zero diz",
+        "query": "lang=pt&view=explore&medida=kg&year=2014&munis=Peri+Mirim+-+MA&log=1",
+        "linhas_contem": ["Todos os valores são zero, e a escala log não mostra zero."],
+    })
+
+    # Tendências sem exportação nenhuma ficava com a grade vazia e muda: o
+    # Acre não exportou "Armas e munições" em ano nenhum (0 linhas no .rds).
     casos.append({
         "nome": "Tendencias/sem exportacao diz",
         "query": "lang=pt&view=trends&medida=valor&year=2015&state=AC"
@@ -1197,6 +1253,11 @@ def verifica_cempre(r):
 APPS = {
     "comex_exp_municipio": {
         "sonda": SONDA_COMEX,
+        # Fora do Mapa, pronto de cara. No Mapa, quando ha poligono desenhado,
+        # contado como a sonda conta (traço com mais de 40 caracteres, visivel).
+        "pronto": """() => !document.querySelector('#view-map.active')
+          || [...document.querySelectorAll('.chart-wrap svg path')].some(e =>
+               (e.getAttribute('d') || '').length > 40 && e.getClientRects().length > 0)""",
         "casos": casos_comex,
         "verifica": verifica_comex,
         # Um Ranking vazio não tem assinatura: ele é idêntico em dólar e em
@@ -1301,6 +1362,16 @@ def roda_app(pagina, base, app, cfg, falhas):
         # networkidle cobre os fetch tardios; esta espera é para o render que
         # acontece depois deles, e para a animação do Leaflet assentar.
         pagina.wait_for_timeout(1500)
+        # E, se o app disser o que e "pronto", esperar por isso. O Mapa carrega
+        # 772 poligonos, e num runner lento os 1500 ms nao bastaram: o CI de
+        # 413a394 deu "Mapa [valor]: nada desenhado (0 marcas)" enquanto o
+        # Mapa [kg], na mesma corrida, desenhou 772. Se o prazo estourar, a
+        # sonda le mesmo assim e reprova pelo que viu.
+        if cfg.get("pronto"):
+            try:
+                pagina.wait_for_function(cfg["pronto"], timeout=10000)
+            except PlaywrightTimeout:
+                pass
         r = pagina.evaluate(cfg["sonda"])
 
         # Erro de JS vem primeiro de propósito: quando ele existe, as outras

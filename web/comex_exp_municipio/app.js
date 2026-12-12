@@ -168,7 +168,9 @@
       medida_mundial_sem_pais: "Não dá por Países: a fatia é do mundo de um produto, e o BACI não publica um total mundial por país de destino.",
       medida_sem_denominador: "Sem {serie} para {ano}. A série vai de {de} a {ate}{buracos}.",
       medida_sem_denominador_categoria: "Sem {serie} para essa categoria.",
-      medida_sem_denominador_anos: "Os anos com exportação ficam fora da série de {serie}, que vai de {de} a {ate}.",
+      medida_sem_denominador_anos_1: "Sem {serie} para {anos}, o único ano com exportação nestes filtros.",
+      medida_sem_denominador_anos_n: "Sem {serie} para {anos}, os únicos anos com exportação nestes filtros.",
+      explore_log_zero: "Todos os valores são zero, e a escala log não mostra zero.",
       medida_sem_denominador_dados: "Sem {serie} nestes dados.",
       denom_buracos: ", sem {anos}",
       denom_esse_ano: "esse ano",
@@ -371,7 +373,9 @@
       medida_mundial_sem_pais: "Not available by Country: the share is of the world of a product, and BACI publishes no world total per destination country.",
       medida_sem_denominador: "No {serie} for {ano}. The series runs from {de} to {ate}{buracos}.",
       medida_sem_denominador_categoria: "No {serie} for that category.",
-      medida_sem_denominador_anos: "The years with exports fall outside the {serie} series, which runs from {de} to {ate}.",
+      medida_sem_denominador_anos_1: "No {serie} for {anos}, the only year with exports under these filters.",
+      medida_sem_denominador_anos_n: "No {serie} for {anos}, the only years with exports under these filters.",
+      explore_log_zero: "All values are zero, and a log scale cannot show zero.",
       medida_sem_denominador_dados: "No {serie} in this data.",
       denom_buracos: ", except {anos}",
       denom_esse_ano: "that year",
@@ -1406,22 +1410,36 @@
   // começar em 2001 e o PIB em 2002. E citar 2023 na mão enferruja no dia em
   // que o IBGE publicar 2024.
   // Para as telas que desenham a SERIE INTEIRA (Explorar, Tendencias), quando
-  // nenhum ponto tem denominador. textoSemDenominador(ano) decide o caso pelo
-  // ano do slider, que essas telas nao usam: com o slider em 2025 ela dizia
-  // "Sem comercio mundial do BACI para 2025" para "Transacoes especiais",
-  // cuja causa e a categoria, sem BACI em nenhum dos 28 anos. E a frase
-  // ficava velha ao mover o slider, que nao redesenha o Explorar.
-  function textoSemDenominadorNaSerie() {
+  // nenhum ano com exportacao tem denominador. Duas causas, e a frase diz a
+  // verdadeira:
+  //  - a CATEGORIA nao tem denominador em ano nenhum. So na fatia mundial:
+  //    "Transacoes especiais" nao existe no BACI;
+  //  - os ANOS com exportacao caem fora da serie do denominador ou numa
+  //    lacuna dela, e a frase nomeia esses anos.
+  // Nao decide pelo ano do slider, que essas telas nao usam. As duas versoes
+  // anteriores erraram aqui: uma pelo ano do slider ("para 2025" de uma
+  // categoria sem BACI), a outra tratando toda falta de BACI como da
+  // categoria (Estreito, que so exportou em 2025, ouvia "essa categoria" sem
+  // categoria nenhuma na tela) e afirmando "fora da serie que vai de 2001 a
+  // 2026" para Grajau, que so exportou em 2023, a lacuna da populacao.
+  //
+  // `categorias`: pares [nivel, categoria] em escopo; vazio quando a tela nao
+  // filtra categoria.
+  function textoSemDenominadorNaSerie(anosComExportacao = [], categorias = []) {
     const t = I18N[state.lang];
     const d = denomAtual();
     const serie = t["denom_serie_" + state.medida] || "";
     if (!d || !d.anos.size) return t.medida_sem_denominador_dados.replace("{serie}", serie);
-    if (d.deProduto) return t.medida_sem_denominador_categoria.replace("{serie}", serie);
-    const anos = [...d.anos].sort((a, b) => a - b);
-    return t.medida_sem_denominador_anos
+    const semDenominadorEmAnoNenhum = ([nivel, categoria]) =>
+      ![...d.anos].some((ano) => denomMundial(nivel, categoria, ano));
+    if (d.deProduto && categorias.length && categorias.every(semDenominadorEmAnoNenhum)) {
+      return t.medida_sem_denominador_categoria.replace("{serie}", serie);
+    }
+    const anos = [...new Set(anosComExportacao)].sort((a, b) => a - b);
+    if (!anos.length) return t.medida_sem_denominador_dados.replace("{serie}", serie);
+    return (anos.length === 1 ? t.medida_sem_denominador_anos_1 : t.medida_sem_denominador_anos_n)
       .replace("{serie}", serie)
-      .replace("{de}", anos[0])
-      .replace("{ate}", anos[anos.length - 1]);
+      .replace("{anos}", anos.join(", "));
   }
 
   function textoSemDenominador(ano) {
@@ -5679,11 +5697,20 @@
   // e guardam os zeros, entao lista vazia e uma de duas: nao houve exportacao
   // (nenhuma chave com ano), ou houve e falta denominador em todo ano. Antes a
   // grade ficava vazia e muda, por exemplo Acre com "Armas e municoes".
-  function textoTendenciasVazias(dataSource, daTela = () => true) {
-    for (const [chave, anos] of dataSource) {
-      if (daTela(chave) && anos.size) return textoSemDenominadorNaSerie();
+  function textoTendenciasVazias(dataSource, { daTela = () => true, nivelDasChaves = null } = {}) {
+    const anos = [];
+    const categorias = [];
+    for (const [chave, porAno] of dataSource) {
+      if (!daTela(chave) || !porAno.size) continue;
+      anos.push(...porAno.keys());
+      if (nivelDasChaves) categorias.push([nivelDasChaves, chave]);
     }
-    return I18N[state.lang].sem_dado_na_serie;
+    if (!anos.length) return I18N[state.lang].sem_dado_na_serie;
+    if (!nivelDasChaves && state.trendsOrientation === "municipio") {
+      const { nivel, categoria } = escopoDeProduto();
+      if (categoria != null) categorias.push([nivel, categoria]);
+    }
+    return textoSemDenominadorNaSerie(anos, categorias);
   }
 
   function renderTrends() {
@@ -5701,7 +5728,8 @@
     // sao todos nulos (ver e4d9bdb), e sem denominador de categoria isso e
     // toda chave.
     if (medidaRelativa() && categoriaSemDenominadorNaSerie()) {
-      grid.innerHTML = `<div class="rank-vazio">${textoSemDenominadorNaSerie()}</div>`;
+      const { nivel, categoria } = escopoDeProduto();
+      grid.innerHTML = `<div class="rank-vazio">${textoSemDenominadorNaSerie([], [[nivel, categoria]])}</div>`;
       return;
     }
 
@@ -5717,7 +5745,9 @@
       }
       const produtos = topKeysByTotal(dataSource, TOP_N);
       if (!produtos.length) {
-        grid.innerHTML = `<div class="rank-vazio">${textoTendenciasVazias(dataSource)}</div>`;
+        grid.innerHTML = `<div class="rank-vazio">${textoTendenciasVazias(dataSource, {
+          nivelDasChaves: state.trendsOrientation === "produto" ? level : null
+        })}</div>`;
         return;
       }
       grid.innerHTML = "";
@@ -5743,7 +5773,7 @@
     const munis = computeTrendMunicipalities(TOP_N, dataSource);
     if (!munis.length) {
       const daUf = (m) => !state.uf || (municipioMeta.get(m) && municipioMeta.get(m).uf === state.uf);
-      grid.innerHTML = `<div class="rank-vazio">${textoTendenciasVazias(dataSource, daUf)}</div>`;
+      grid.innerHTML = `<div class="rank-vazio">${textoTendenciasVazias(dataSource, { daTela: daUf })}</div>`;
       return;
     }
     grid.innerHTML = "";
@@ -5954,6 +5984,18 @@
   // quem exportou com 0 kg declarado (Peri Mirim, US$ 555.690) e, na
   // orientacao Produtos, onde escopoDeProduto() nao tem categoria, para
   // "Transacoes especiais" em % do mundo (US$ 178,9 mi em 2012).
+  // As categorias em escopo no Explorar, para textoSemDenominadorNaSerie.
+  // Municipios: a categoria do filtro, se houver. Produtos: cada serie E uma
+  // categoria. Paises: as series sao paises, nao categorias.
+  function categoriasDoExplorar(series) {
+    if (state.exploreOrientation === "produto") {
+      return series.map((serie) => [state.exploreProdutoLevel, serie.key]);
+    }
+    if (state.exploreOrientation !== "municipio") return [];
+    const { nivel, categoria } = escopoDeProduto("explore");
+    return categoria != null ? [[nivel, categoria]] : [];
+  }
+
   function dadoDaSerie(yearMap) {
     if (!yearMap || !yearMap.size) return "semDado";
     for (const v of yearMap.values()) if (v !== null) return "ok";
@@ -5986,7 +6028,8 @@
       const values = state.exploreIndex && !undefinedIndex
         ? raw.map((v) => (v / first) * 100)
         : raw;
-      return { key: municipio, label: municipio, color: CATEGORY_COLORS[i % CATEGORY_COLORS.length], years: anos, values, undefinedIndex, dado: dadoDaSerie(yearMap) };
+      return { key: municipio, label: municipio, color: CATEGORY_COLORS[i % CATEGORY_COLORS.length], years: anos, values, undefinedIndex, dado: dadoDaSerie(yearMap),
+        anosNaFonte: yearMap ? [...yearMap.keys()] : [] };
     });
   }
 
@@ -6022,7 +6065,8 @@
         label: categoryShortLabelFor(level, produto),
         fullLabel: categoryLabelFor(level, produto),
         color: CATEGORY_COLORS[i % CATEGORY_COLORS.length],
-        years: anos, values, undefinedIndex, dado: dadoDaSerie(yearMap)
+        years: anos, values, undefinedIndex, dado: dadoDaSerie(yearMap),
+        anosNaFonte: yearMap ? [...yearMap.keys()] : []
       };
     });
   }
@@ -6114,10 +6158,21 @@
     // exportou com valor zero na medida (0 kg) TEM dado, e desenha a reta no
     // zero, que e verdadeira.
     if (!series.some((serie) => serie.dado === "ok")) {
+      const semDen = series.filter((serie) => serie.dado === "semDenominador");
       renderExploreLegend(series);
-      mostrarExploreSemDado(series.some((serie) => serie.dado === "semDenominador")
-        ? textoSemDenominadorNaSerie()
+      mostrarExploreSemDado(semDen.length
+        ? textoSemDenominadorNaSerie(semDen.flatMap((serie) => serie.anosNaFonte),
+            categoriasDoExplorar(semDen))
         : t.sem_dado_na_serie);
+      return;
+    }
+
+    // Escala log com tudo zero: a serie TEM dado (0 kg declarado), mas o log
+    // quebra a linha em todo zero e sobrava a moldura muda.
+    if (state.exploreLog && !series.some((serie) =>
+      !serie.undefinedIndex && serie.values.some((v) => v > 0))) {
+      renderExploreLegend(series);
+      mostrarExploreSemDado(t.explore_log_zero);
       return;
     }
 
