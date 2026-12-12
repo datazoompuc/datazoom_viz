@@ -6,11 +6,6 @@ name: Atualiza PNADC
 # e revisado retroativamente, entao TODOS os trimestres precisam ser baixados de novo.
 
 on:
-  # TEMPORARIO (so para testar na branch; apagar antes de mergear): roda sozinho
-  # (todos os anos, e abre o PR) quando este arquivo muda na branch pnadc-bases-separadas.
-  push:
-    branches: [pnadc-bases-separadas]
-    paths: ['.github/workflows/atualiza-pnadc.yml', 'scripts/pnadc_matriz.R', 'scripts/pnadc_checa.R', 'scripts/pnadc_ftp.R', 'scripts/pnadc_combina.R', 'data-raw/ibge_pnadc.R']
   # toda segunda: checa se o IBGE mudou algo e, se mudou, baixa tudo e abre PR
   schedule:
     - cron: '0 11 * * 1'
@@ -57,13 +52,25 @@ jobs:
           Rscript -e "stopifnot(requireNamespace('httr2', quietly = TRUE))"
 
       # Compara a lista de arquivos do FTP com a assinatura salva em data/ibge_pnadc_fonte.csv.
-      # No teste por push, sempre baixa (forcar).
+      # Com "forcar" ligado, baixa tudo mesmo que o IBGE nao tenha mudado nada.
       - name: Comparar o FTP com a ultima atualizacao
         id: checagem
         env:
           PNADC_ANOS: ${{ inputs.anos }}
-          PNADC_FORCAR: ${{ inputs.forcar || github.event_name == 'push' }}
+          PNADC_FORCAR: ${{ inputs.forcar }}
         run: Rscript scripts/pnadc_checa.R
+
+      # So na rodada agendada: avisa no Slack que o IBGE publicou algo novo
+      - name: Avisar no Slack que ha atualizacao
+        if: ${{ steps.checagem.outputs.mudou == 'true' && github.event_name == 'schedule' }}
+        uses: slackapi/slack-github-action@v2.1.0
+        with:
+          webhook: ${{ secrets.SLACK_WEBHOOK_URL }}
+          webhook-type: incoming-webhook
+          payload: |
+            {
+              "text": ":bar_chart: *PNADC: o IBGE publicou dados novos*\n\nO workflow _Atualiza PNADC_ vai baixar tudo de novo e abrir um PR com as bases atualizadas. Quando o PR aparecer, é só revisar e fazer o redeploy dos apps.\n\n_<https://github.com/datazoompuc/datazoom_viz/actions/workflows/atualiza-pnadc.yml|Ver o workflow>_"
+            }
 
       - name: Guardar a assinatura nova do FTP
         uses: actions/upload-artifact@v4
@@ -214,7 +221,7 @@ jobs:
           retention-days: 14
 
       - name: Abrir PR com as bases novas
-        if: ${{ (inputs.abrir_pr || github.event_name == 'schedule' || github.event_name == 'push') && inputs.anos == '' }}
+        if: ${{ (inputs.abrir_pr || github.event_name == 'schedule') && inputs.anos == '' }}
         continue-on-error: true   # se o repositorio nao permitir PRs do Actions, as bases ficam no artefato
         uses: peter-evans/create-pull-request@v7
         with:
