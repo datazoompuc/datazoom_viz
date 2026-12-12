@@ -52,7 +52,7 @@ for (nome in bases) {
   # a base nova nao pode perder trimestres que a salva (em data/) tinha
   salva <- file.path(saida, paste0(nome, ".rds"))
   if (file.exists(salva)) {
-    ant <- readr::read_rds(salva) %>% select(all_of(c(col_ano, col_tri))) %>% distinct()
+    ant <- as.data.frame(readr::read_rds(salva)) %>% select(all_of(c(col_ano, col_tri))) %>% distinct()   # as.data.frame: a base salva pode ser um grouped_df com grupos que nao existem mais
     names(ant) <- c("ano", "tri")
     perdidos <- anti_join(ant, trim_novo, by = c("ano", "tri"))
     if (nrow(perdidos) > 0) {
