@@ -42,6 +42,9 @@ Além de `nome` e `query`, que todo caso tem:
 
     clique              um seletor para clicar depois de carregar
     passos              sequência de ("clique", sel) / ("escolhe", sel, valor)
+                        / ("mouse", sel, fx, fy), que leva o mouse ao ponto
+                        (fx, fy) da caixa do elemento, em fração da largura e
+                        da altura: é o que abre o tooltip do Mapa
     grupo               casos do mesmo grupo não podem ter assinatura igual
     normaliza_extra     parâmetros que o app legitimamente reescreve
     nao_no_titulo       texto que NÃO pode aparecer no título
@@ -84,6 +87,13 @@ Além de `nome` e `query`, que todo caso tem:
                         viewBox; o SVG corta o que passa da borda
     links_resolvem      True exige que todo link de mesma origem da página
                         responda 200
+    texto_contem        {seletor: [pedaços]}: o texto de TODOS os elementos do
+                        seletor (textContent, juntos por " | ") tem que conter
+                        cada pedaço. Para o que a sonda não lê: legenda da
+                        Variação, opções de um seletor, rótulos do eixo,
+                        legenda e tooltip do Mapa
+    texto_sem           {seletor: [regex]}: o mesmo texto NÃO pode casar
+                        nenhuma das expressões
 
 Cada uma dessas chaves entrou junto com um achado de revisão, e o jeito de
 saber que ela vale algo é o mesmo: volte o código ao defeito e confirme que o
@@ -276,6 +286,20 @@ SONDA_COMEX = """() => {
     efetiva: location.search,
   };
 }"""
+
+
+TEXTO_DE = """(sel) => [...document.querySelectorAll(sel)]
+  .map(e => (e.textContent || '').replace(/\\s+/g, ' ').trim()).filter(Boolean).join(' | ')"""
+
+# A raiz do site que esta corrida serve. Os casos de ano parcial leem o ano e
+# os meses do dictionary.json em vez de fixar "2026" e "9 meses": a base e
+# atualizada todo mes, e em janeiro o ano parcial vira outro.
+RAIZ = Path("web")
+
+
+def ano_parcial_comex():
+    d = json.loads((RAIZ / "comex_exp_municipio" / "data" / "dictionary.json").read_text(encoding="utf-8"))
+    return d["year_final"], d["year_final_completo"], d.get("anos_parciais", {}).get(str(d["year_final"]))
 
 
 def casos_comex():
@@ -507,9 +531,11 @@ def casos_comex():
         "spark_difere_de": "Sparkline/por habitante",
     })
 
-    # A Variação nascia morta nas medidas relativas: o par de anos padrão é a
-    # série inteira de COMEX, 1997 a 2026, e 1997 não tem população nem PIB.
-    # Agora o par anda para a faixa que tem denominador, e avisa.
+    # A Variação nascia morta nas medidas relativas: o par de anos padrão
+    # começa em 1997, e 1997 não tem população nem PIB. Agora o par anda para
+    # a faixa que tem denominador, e avisa. O fim do par é o último ano
+    # COMPLETO (este caso esperava 2026, o ano parcial, até a avaliação de
+    # dez/2026; ver "Variacao/abre no ultimo ano completo").
     #
     # `yeara`/`yearb` em normaliza_extra porque é justamente o que muda.
     casos.append({
@@ -517,7 +543,7 @@ def casos_comex():
         "query": "lang=pt&view=change&medida=percapita",
         "normaliza_extra": {"yeara", "yearb"},
         "linhas_minimo": 400,
-        "aviso_comeca": "A comparação foi para 2001 → 2026",
+        "aviso_comeca": f"A comparação foi para 2001 → {ano_parcial_comex()[1]}",
     })
     casos.append({
         "nome": "Relativas/Variacao em % do PIB com par padrao",
@@ -1140,6 +1166,106 @@ def casos_comex():
         "aviso_comeca": "",
     })
 
+    # ---- Achados da avaliação no navegador depois do lançamento (dez/2026) ----
+    final, completo, meses = ano_parcial_comex()
+    parcial = f"{final} (parcial, {meses} meses)"
+
+    # A Variação abria em {inicio} → {final}, e o ano final tem só alguns
+    # meses: 54 municípios trocavam de sinal em relação a 1997 → 2025, sem
+    # nada na tela dizendo que o ano era parcial.
+    casos.append({
+        "nome": "Variacao/abre no ultimo ano completo",
+        "query": "lang=pt&view=change",
+        "texto_contem": {"#change-legend-b-label": [str(completo)]},
+        "texto_sem": {"#change-legend-b-label": [str(final)]},
+    })
+    # Quem pede o ano parcial (link antigo, ou escolhendo no seletor) vê a
+    # marca na legenda e no seletor.
+    casos.append({
+        "nome": "Variacao/ano parcial marcado",
+        "query": f"lang=pt&view=change&yeara=2020&yearb={final}",
+        "texto_contem": {"#change-legend-b-label": [parcial],
+                         "#change-year-b": [parcial]},
+    })
+    # O outro caminho até o ano parcial: o ajuste do par ao denominador ia
+    # para o ÚLTIMO ano da série. Do % do PIB (que leva o par a 2023) para
+    # por habitante, 2023 é a lacuna da população e o par caía no parcial.
+    casos.append({
+        "nome": "Variacao/ajuste do par para no ano completo",
+        "query": "lang=pt&view=change&medida=pib",
+        "passos": [("clique", "#medida-percapita")],
+        "aviso_comeca": f"A comparação foi para 2002 → {completo},",
+    })
+
+    # Em inglês os valores saíam com "mil", "mi" e "bi": "US$ 78.9 mil" se lê
+    # como milhões.
+    casos.append({
+        "nome": "EN/abreviacao do valor em ingles",
+        "query": "lang=en&state=AC",
+        "texto_contem": {"#ranking-rows": [" K"]},
+        "texto_sem": {"#ranking-rows": [r"\d (mil|mi|bi)\b"]},
+    })
+
+    # O eixo do Explorar tinha piso de 1 no máximo: em % do mundo ia até 1,0%
+    # com o dado perto de 0,05%, e na escala log começava em US$ 1.
+    casos.append({
+        "nome": "Explorar/eixo de % do mundo segue o dado",
+        "query": "lang=pt&view=explore&medida=mundial",
+        "texto_contem": {"#explore-svg text": ["0,08%"]},
+        "texto_sem": {"#explore-svg text": [r"(^|\| )1,0%"]},
+    })
+    casos.append({
+        "nome": "Explorar/eixo log comeca no dado",
+        "query": "lang=pt&view=explore&log=1",
+        "texto_sem": {"#explore-svg text": [r"(^|\| )US\$ 1( \||$)"]},
+    })
+    # Marcas em quartos do máximo saíam "1010 · 2019 · 3029" no índice.
+    casos.append({
+        "nome": "Explorar/indice com marcas redondas",
+        "query": "lang=pt&view=explore&index=1",
+        "texto_contem": {"#explore-svg text": ["2.000"]},
+    })
+
+    # O Mapa em inglês tinha a legenda e os produtos em português, e o
+    # tooltip escrevia o município em maiúsculas e sem acento.
+    TOOLTIP_MAPA = [("mouse", ".leaflet-container", 0.55, 0.62)]
+    casos.append({
+        "nome": "Mapa/legenda e tooltip em ingles",
+        "query": "lang=en&view=map&year=2025",
+        "passos": TOOLTIP_MAPA,
+        "texto_contem": {".legend": ["Wood and articles of wood"],
+                         ".leaflet-tooltip": ["Municipality: Nova Canaã do Norte",
+                                              "Main product: Animal (not fish) guts"]},
+        "texto_sem": {".legend": ["Madeira"],
+                      ".leaflet-tooltip": [r"[A-ZÀ-Ý]{4,}"]},
+    })
+    casos.append({
+        "nome": "Mapa/tooltip em portugues com o nome do municipio",
+        "query": "lang=pt&view=map&year=2025",
+        "passos": TOOLTIP_MAPA,
+        "texto_contem": {".leaflet-tooltip": ["Município: Nova Canaã do Norte",
+                                              "Principal produto: Tripas, bexigas"]},
+    })
+
+    # Grafias da fonte corrigidas em data-raw/comex.R, e o link antigo com
+    # "Minerios" ainda valendo pelo NOMES_ANTIGOS.
+    casos.append({
+        "nome": "Rotulos/grafias corrigidas em ingles",
+        "query": "lang=en&rankorientation=produto",
+        "linhas_contem": ["Live animals", "Textiles and textile articles"],
+    })
+    casos.append({
+        "nome": "Rotulos/Minerios na legenda do mapa",
+        "query": "lang=pt&view=map&year=2025",
+        "texto_contem": {".legend": ["Minérios, escórias e cinzas"]},
+    })
+    casos.append({
+        "nome": "Rotulos/link com a grafia antiga de Minerios",
+        "query": "lang=pt&rankagglevel=sh2&rankcategory=Minerios%2C+esc%C3%B3rias+e+cinzas",
+        "normaliza_extra": {"rankcategory"},
+        "texto_contem": {"#plot-title": ["Minérios, escórias e cinzas"]},
+    })
+
     return casos
 
 
@@ -1356,6 +1482,10 @@ def roda_app(pagina, base, app, cfg, falhas):
                 pagina.click(passo[1])
             elif passo[0] == "escolhe":
                 pagina.select_option(passo[1], passo[2])
+            elif passo[0] == "mouse":
+                caixa = pagina.locator(passo[1]).first.bounding_box()
+                pagina.mouse.move(caixa["x"] + caixa["width"] * passo[2],
+                                  caixa["y"] + caixa["height"] * passo[3], steps=4)
             else:
                 raise ValueError(f"passo desconhecido: {passo[0]!r}")
             pagina.wait_for_timeout(1200)
@@ -1470,6 +1600,20 @@ def roda_app(pagina, base, app, cfg, falhas):
         if faltando_cartao:
             falhas.append((f"{app}/{nome}", "não achei nos cartões: "
                            + ", ".join(repr(p) for p in faltando_cartao), url))
+
+        # `texto_contem` / `texto_sem`: texto de elementos que a sonda não lê.
+        for seletor, pedacos in caso.get("texto_contem", {}).items():
+            texto = pagina.evaluate(TEXTO_DE, seletor)
+            faltando = [p for p in pedacos if p not in texto]
+            if faltando:
+                falhas.append((f"{app}/{nome}", f"não achei em {seletor} {texto[:160]!r}: "
+                               + ", ".join(repr(p) for p in faltando), url))
+        for seletor, proibidos in caso.get("texto_sem", {}).items():
+            texto = pagina.evaluate(TEXTO_DE, seletor)
+            casou = [p for p in proibidos if re.search(p, texto)]
+            if casou:
+                falhas.append((f"{app}/{nome}", f"{seletor} {texto[:160]!r} casa "
+                               + ", ".join(repr(p) for p in casou), url))
 
         if "linhas_minimo" in caso and r.get("nLinhas", 0) < caso["linhas_minimo"]:
             falhas.append((f"{app}/{nome}",
@@ -1594,7 +1738,9 @@ def roda_app(pagina, base, app, cfg, falhas):
 
 
 def main():
+    global RAIZ
     raiz = Path(sys.argv[1] if len(sys.argv) > 1 else "web").resolve()
+    RAIZ = raiz
     presentes = [a for a in APPS if (raiz / a / "index.html").exists()]
     if not presentes:
         print(f"::error::nenhum app conhecido em {raiz}. Conhecidos: {', '.join(APPS)}")
