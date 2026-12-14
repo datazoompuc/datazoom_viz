@@ -306,7 +306,25 @@ CORRECOES_ROTULO <- list(
   ),
   sec_en = c(
     "Animal or vegetable fats and oils and their clevage products; Prepared edible fats; Animal or vegetable waxes" =
-      "Animal or vegetable fats and oils and their cleavage products; Prepared edible fats; Animal or vegetable waxes"
+      "Animal or vegetable fats and oils and their cleavage products; Prepared edible fats; Animal or vegetable waxes",
+    "Lives animals; Animal products" =
+      "Live animals; Animal products",
+    "Textiles and textiles articles" =
+      "Textiles and textile articles",
+    "Footwear, headgear, umbrellas, sun umbrellas, wlaking-sticks, seat-sticks, whips, riding-crops and parts thereof; Prepared feathers and articles made therewith; Artificial floweres; Articles of human hair" =
+      "Footwear, headgear, umbrellas, sun umbrellas, walking-sticks, seat-sticks, whips, riding-crops and parts thereof; Prepared feathers and articles made therewith; Artificial flowers; Articles of human hair",
+    "Machinery and mechanical appliances; Electrical equipment and parts thereof; Sound recorders and reproducers, sound recorders and producers of television image; Parts and accessoires of such articles" =
+      "Machinery and mechanical appliances; Electrical equipment and parts thereof; Sound recorders and reproducers, sound recorders and producers of television image; Parts and accessories of such articles",
+    "Optical, photographic, cinematographic, measuring, checking, precision, medical or surgical instruments and apparatus; Clocks and watches; Musical instruments; Part and accessories thereof" =
+      "Optical, photographic, cinematographic, measuring, checking, precision, medical or surgical instruments and apparatus; Clocks and watches; Musical instruments; Parts and accessories thereof"
+  ),
+  sh2_pt = c(
+    "Minerios, escórias e cinzas" =
+      "Minérios, escórias e cinzas"
+  ),
+  sh2_en = c(
+    "Lnitted or crocheted fabrics" =
+      "Knitted or crocheted fabrics"
   )
 )
 for (coluna in names(CORRECOES_ROTULO)) {
