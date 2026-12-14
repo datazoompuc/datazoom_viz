@@ -1010,6 +1010,12 @@ html, body {
   gap: 12px;
 }
 
+/* A frase de "sem denominador" dentro da grade de Tendências: sem isto ela
+   cai numa coluna de 220px e uma frase de 46ch vira uma tira vertical. */
+.trends-grid > .rank-vazio {
+  grid-column: 1 / -1;
+}
+
 .trend-card {
   border: 1px solid var(--border);
   border-radius: 8px;

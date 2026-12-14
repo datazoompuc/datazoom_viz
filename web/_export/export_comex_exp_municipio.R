@@ -21,9 +21,27 @@ library(dplyr)
 library(tidyr)
 library(jsonlite)
 library(sf)
+library(stringi)
 
 out_dir <- "web/comex_exp_municipio/data"
 dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
+
+# ---- Ordenacao de texto: nunca pelo sort() do R ----
+# Os indices dos JSON sao POSICIONAIS: a celula guarda a posicao do nome na
+# lista de nomes. Entao a ordem da lista renumera todas as celulas sem mudar
+# um dado sequer. E o `sort()` do R ordena texto pelo LC_COLLATE da maquina:
+# aqui "Igarapé do Meio" vem antes de "Igarapé-Açu", e na maquina que gerou os
+# arquivos em novembro vinha depois. O resultado e um diff de milhares de
+# linhas a cada troca de maquina, que esconde a mudanca de verdade no meio.
+#
+# `stri_sort(locale = "pt_BR")` da a mesma ordem em qualquer maquina. Esta
+# mudanca reordena os arquivos UMA vez, para a ordem que esta maquina ja
+# produzia, e depois disso nenhuma maquina os reordena mais.
+#
+# `arrange()` do dplyr nao precisa: desde a 1.1 ele usa o locale C para texto.
+# `sort()` de CODIGO (SH4, SH2, pais) tambem nao: codigo e ASCII e a ordem nao
+# depende de locale, o que o comentario do bloco `mundo` ja registra.
+ordena_texto <- function(x) stri_sort(x, locale = "pt_BR")
 
 base <- readRDS("data/comex_exp_munic_base.rds")
 
@@ -94,8 +112,8 @@ export_aggregation <- function(level, col_pt, col_en) {
   # repeating names per cell dominates the file. Lookup arrays plus
   # [municipio_idx, produto_idx, ano, valor] with zeros dropped is ~28x
   # smaller at SH2 than the same data as a nested object.
-  municipios_idx <- sort(unique(por_municipio$municipio))
-  produtos_idx <- sort(unique(por_municipio$produto))
+  municipios_idx <- ordena_texto(unique(por_municipio$municipio))
+  produtos_idx <- ordena_texto(unique(por_municipio$produto))
 
   muni_composition <- list(
     municipios = municipios_idx,
@@ -159,8 +177,8 @@ composition_pais <- por_pais_municipio %>%
 write_json(composition_pais, file.path(out_dir, "composition_pais.json"),
            dataframe = "rows", auto_unbox = TRUE)
 
-paises_idx <- sort(unique(por_pais_municipio$pais))
-municipios_pais_idx <- sort(unique(por_pais_municipio$municipio))
+paises_idx <- ordena_texto(unique(por_pais_municipio$pais))
+municipios_pais_idx <- ordena_texto(unique(por_pais_municipio$municipio))
 
 muni_pais <- list(
   municipios = municipios_pais_idx,
@@ -240,10 +258,10 @@ if (anyDuplicated(mapa_sec$sh2_pt) > 0) {
        paste(head(unique(repetidos), 5), collapse = ", "))
 }
 
-cruz_municipios_idx <- sort(unique(cruz$municipio))
-cruz_produtos_idx <- sort(unique(cruz$sh2_pt))
-cruz_paises_idx <- sort(unique(cruz$pais_pt))
-cruz_secoes_idx <- sort(unique(mapa_sec$sec_pt))
+cruz_municipios_idx <- ordena_texto(unique(cruz$municipio))
+cruz_produtos_idx <- ordena_texto(unique(cruz$sh2_pt))
+cruz_paises_idx <- ordena_texto(unique(cruz$pais_pt))
+cruz_secoes_idx <- ordena_texto(unique(mapa_sec$sec_pt))
 
 # Para cada SH2 do indice, em que SEC ele cai. Mesma ordem de cruz_produtos_idx.
 sec_de_produto <- mapa_sec$sec_pt[match(cruz_produtos_idx, mapa_sec$sh2_pt)]
@@ -321,7 +339,7 @@ sh4_long <- base %>%
   summarise(valor = sum(valor), kg = sum(kg), .groups = "drop") %>%
   filter(valor > 0 | kg > 0)
 
-sh4_municipios <- sort(unique(sh4_long$municipio))
+sh4_municipios <- ordena_texto(unique(sh4_long$municipio))
 sh4_codes <- sort(unique(sh4_long$produto_code))
 
 sh4_labels <- base %>%
@@ -475,7 +493,7 @@ if (length(sem_cambio)) {
 nome_de <- base %>% distinct(cod = as.character(cod_municipio), municipio)
 if (anyDuplicated(nome_de$cod) > 0) stop("o mesmo codigo de municipio com dois nomes na base")
 
-denom_municipios <- sort(unique(nome_de$municipio))
+denom_municipios <- ordena_texto(unique(nome_de$municipio))
 celulas <- function(d) {
   d %>%
     inner_join(nome_de, by = "cod") %>%
@@ -484,6 +502,213 @@ celulas <- function(d) {
     arrange(municipio_idx, ano) %>%
     as.matrix() %>%
     unname()
+}
+
+# ------------------------------------------------------------------ BACI
+# Total exportado NO MUNDO por ano, para a medida "% das exportacoes
+# mundiais". O BACI publica em mil US$ e a COMEX em US$ FOB: a conversao
+# acontece aqui, uma vez so, para o app precisar apenas dividir.
+#
+# A agregacao por capitulo sai de substr(cod_sh4, 1, 2), NUNCA de uma juncao
+# com os SH4 que a Amazonia exporta: o BACI tem 117 posicoes que ela nunca
+# exportou, e ignora-las encolheria o denominador. Foi exatamente esse o erro
+# do denominador de populacao na primeira versao das medidas relativas, e a
+# licao esta no ARQUITETURA.md: denominador errado nao quebra nada na tela.
+baci <- readRDS("data/baci.rds") %>%
+  mutate(cod_sh2 = substr(cod_sh4, 1, 2))
+
+# Capitulo -> secao e capitulo -> nome, tirados da propria base, que e de onde
+# saem os rotulos que o app usa como chave de categoria (o campo `var` de
+# products_sec/sh2.json e o nome em portugues).
+cap_secao <- base %>% distinct(cod_sh2, cat = sec_pt)
+cap_nome  <- base %>% distinct(cod_sh2, cat = sh2_pt)
+if (anyDuplicated(cap_secao$cod_sh2) > 0) stop("um capitulo com mais de uma secao")
+if (anyDuplicated(cap_nome$cod_sh2) > 0) stop("um capitulo com mais de um nome")
+
+sem_mapa <- setdiff(unique(baci$cod_sh2), cap_secao$cod_sh2)
+if (length(sem_mapa) > 0) {
+  stop("capitulo do BACI sem secao na base: ", paste(sem_mapa, collapse = ", "))
+}
+
+# O capitulo 99 ("Transacoes especiais") existe na COMEX e nao no BACI, entao
+# entra no numerador e nao no denominador. O vies e relativo e pequeno: 1,003%
+# no pior ano (2000), mediana 0,364%, no maximo 0,250% na ultima decada, bem
+# abaixo da precisao que a tela mostra. Carregar o valor do capitulo 99 por
+# municipio, por pais e por ano em todos os arquivos so para subtrai-lo
+# custaria muito mais do que o erro que corrige. Quem escolhe a secao
+# "Transacoes especiais" cai no estado de "sem denominador", que ja existe.
+baci_anos <- sort(intersect(unique(baci$ano), unique(base$ano)))
+if (length(baci_anos) == 0) stop("BACI e COMEX sem nenhum ano em comum")
+
+em_dolar <- function(v) round(sum(v) * 1000)
+
+mundo_all <- baci %>%
+  filter(ano %in% baci_anos) %>%
+  group_by(ano) %>%
+  summarise(v = em_dolar(valor_total), .groups = "drop") %>%
+  arrange(ano) %>%
+  as.matrix() %>%
+  unname()
+
+# Indice inteiro, e nao o nome, nas celulas: as.matrix() numa tabela com
+# coluna de texto converte TUDO para texto (ver o comentario de agrega()).
+celulas_mundo <- function(chave) {
+  d <- baci %>%
+    filter(ano %in% baci_anos) %>%
+    left_join(chave, by = "cod_sh2") %>%
+    group_by(cat, ano) %>%
+    summarise(v = em_dolar(valor_total), .groups = "drop")
+  if (anyNA(d$cat)) stop("categoria NA depois da juncao com o mapa de capitulos")
+  nomes <- ordena_texto(unique(d$cat))
+  list(
+    nomes = nomes,
+    celulas = d %>%
+      transmute(cat_idx = match(cat, nomes) - 1L, ano = ano, v = v) %>%
+      arrange(cat_idx, ano) %>%
+      as.matrix() %>%
+      unname()
+  )
+}
+mundo_sec <- celulas_mundo(cap_secao)
+mundo_sh2 <- celulas_mundo(cap_nome)
+
+# A mesma pergunta nos niveis agregados, e aqui ela PARA em vez de retirar: uma
+# secao inteira passando do comercio mundial dela nao e residuo de nomenclatura,
+# e sinal de que o denominador esta errado (unidade esquecida, por exemplo). Hoje
+# o maximo e 14,1% ("Sementes e frutos oleaginosos", 2023).
+confere_nivel <- function(chave, rotulo) {
+  den <- baci %>%
+    filter(ano %in% baci_anos) %>%
+    left_join(chave, by = "cod_sh2") %>%
+    group_by(cat, ano) %>%
+    summarise(v = em_dolar(valor_total), .groups = "drop")
+  num <- base %>%
+    filter(ano %in% baci_anos) %>%
+    left_join(chave, by = "cod_sh2") %>%
+    group_by(cat, ano) %>%
+    summarise(num = sum(valor), .groups = "drop")
+  ruim <- inner_join(den, num, by = c("cat", "ano")) %>% filter(num > v)
+  if (nrow(ruim) > 0) {
+    stop(sprintf("%s: %s em %d tem numerador (%.0f) maior que o denominador mundial (%.0f)",
+                 rotulo, ruim$cat[1], ruim$ano[1], ruim$num[1], ruim$v[1]))
+  }
+}
+confere_nivel(cap_secao, "secao")
+confere_nivel(cap_nome, "capitulo")
+
+# SH4 tambem, porque o Ranking ranqueia nesse nivel e ele e o nivel NATIVO do
+# BACI: aqui nao ha agregacao nenhuma, o numero sai como o CEPII publicou.
+#
+# So os SH4 que a Amazonia exporta (1146 dos 1241 do BACI), e so os pares
+# (sh4, ano) que o BACI de fato cobre. O resto fica ausente, e ausente aqui
+# quer dizer "sem denominador", que o app ja sabe mostrar como traco: sao 194
+# pares, 1,1% dos que a Amazonia tem dentro da janela do BACI (193 porque o
+# BACI nao cobre aquele par, mais o 8524/2024 que o bloco abaixo retira).
+#
+# A chave e o CODIGO, nao o rotulo, por dois motivos: e o que o
+# product_ranking.json usa, e codigo e ASCII, entao a ordenacao dele nao
+# depende do LC_COLLATE como a dos nomes depende.
+sh4_do_app <- sort(unique(base$cod_sh4))
+mundo_sh4_d <- baci %>%
+  filter(ano %in% baci_anos, cod_sh4 %in% sh4_do_app) %>%
+  group_by(cod_sh4, ano) %>%
+  summarise(v = em_dolar(valor_total), .groups = "drop")
+# ---- Denominador que morreu debaixo do numerador ----
+# Uma revisao do SH tira um codigo da nomenclatura: o BACI encolhe para o
+# residuo e a COMEX segue reportando o codigo. O 8524 ("Discos, fitas e outros
+# suportes para gravacao de som") sai de US$ 15,4 bi de comercio mundial em
+# 2015 para US$ 3,05 mi em 2024, enquanto a Amazonia reporta US$ 3,21 mi para
+# Manaus. A fatia dava 105,2%, e a tela mostrava isso na PRIMEIRA linha do
+# ranking de produtos em 2024, que e justamente o ano em que a medida pousa
+# sozinha (a serie do BACI acaba ali).
+#
+# Passar de 100% aqui nao e como passar de 100% no % do PIB, onde e esperado
+# (exportacao e valor bruto, PIB e valor adicionado). Aqui quer dizer que o
+# numerador NAO esta contido no denominador, ou seja, que aquilo nao e um
+# denominador. O par sai, e sair significa "sem denominador", que e o estado
+# que o app ja sabe mostrar.
+#
+# A aferição que existia era a SOMA dos SH4 contra o total mundial, e ela nao
+# olha codigo por codigo: passava com o 8524 dentro.
+num_sh4 <- base %>%
+  filter(ano %in% baci_anos) %>%
+  group_by(cod_sh4, ano) %>%
+  summarise(num = sum(valor), .groups = "drop")
+
+excede <- mundo_sh4_d %>%
+  inner_join(num_sh4, by = c("cod_sh4", "ano")) %>%
+  filter(num > v) %>%
+  arrange(desc(num / v))
+
+if (nrow(excede) > 0) {
+  message(sprintf(
+    "%d par(es) (sh4, ano) com numerador maior que o denominador mundial, retirados do denominador:",
+    nrow(excede)
+  ))
+  for (i in seq_len(nrow(excede))) {
+    message(sprintf(
+      "  %s %d: Amazonia US$ %s vs mundo US$ %s (%.1f%%)",
+      excede$cod_sh4[i], excede$ano[i],
+      format(excede$num[i], big.mark = ".", decimal.mark = ","),
+      format(excede$v[i], big.mark = ".", decimal.mark = ","),
+      100 * excede$num[i] / excede$v[i]
+    ))
+  }
+  # Um punhado e residuo de revisao do SH. Muitos seria outra coisa, um erro
+  # de unidade por exemplo, e ai nao da para seguir retirando em silencio.
+  if (nrow(excede) > 20) {
+    stop(nrow(excede), " pares com numerador maior que o denominador: isso nao e residuo de nomenclatura")
+  }
+  mundo_sh4_d <- mundo_sh4_d %>% anti_join(excede %>% select(cod_sh4, ano), by = c("cod_sh4", "ano"))
+}
+
+# E agora nenhum par pode passar, nem por um centavo.
+sobrou <- mundo_sh4_d %>%
+  inner_join(num_sh4, by = c("cod_sh4", "ano")) %>%
+  filter(num > v)
+if (nrow(sobrou) > 0) stop("ainda ha par (sh4, ano) com numerador maior que o denominador")
+
+mundo_sh4_codigos <- sort(unique(mundo_sh4_d$cod_sh4))
+mundo_sh4 <- list(
+  codigos = mundo_sh4_codigos,
+  celulas = mundo_sh4_d %>%
+    transmute(cod_idx = match(cod_sh4, mundo_sh4_codigos) - 1L, ano = ano, v = v) %>%
+    arrange(cod_idx, ano) %>%
+    as.matrix() %>%
+    unname()
+)
+if (nrow(mundo_sh4$celulas) == 0) stop("nenhuma celula de SH4 no denominador mundial")
+
+# O SH4 nao soma o total mundial, e nao pode mesmo: ele cobre so os SH4 que a
+# Amazonia exporta. Mas tem que ser MENOR, nunca maior.
+for (a_ in baci_anos) {
+  soma4 <- sum(mundo_sh4$celulas[mundo_sh4$celulas[, 2] == a_, 3])
+  geral <- mundo_all[mundo_all[, 1] == a_, 2]
+  if (soma4 > geral) stop("soma dos SH4 maior que o total mundial em ", a_)
+}
+
+# Aferição: o comercio mundial de mercadorias esta na casa das dezenas de
+# trilhoes de dolares, e a Amazonia Legal fica entre 0,1% e 0,5% dele. Um
+# denominador em mil US$ esquecido daria 1000x, e passaria despercebido numa
+# tela de porcentagem pequena.
+mundo_2015 <- mundo_all[mundo_all[, 1] == 2015, 2]
+if (length(mundo_2015) == 1 && !(mundo_2015 > 1e13 && mundo_2015 < 3e13)) {
+  stop("total mundial de 2015 fora da faixa esperada: ", mundo_2015)
+}
+fatia <- 100 * sum(base$valor[base$ano == 2015]) / mundo_2015
+if (length(mundo_2015) == 1 && !(fatia > 0.05 && fatia < 1)) {
+  stop("fatia mundial da Amazonia em 2015 fora da faixa esperada: ", fatia)
+}
+
+# A soma das secoes e a soma dos capitulos tem que dar o total, nos dois
+# casos: se um capitulo ficar de fora do mapa, o total por categoria fica
+# menor que o geral e a participacao daquela categoria sai inflada.
+for (nome_nivel in c("sec", "sh2")) {
+  cel <- if (nome_nivel == "sec") mundo_sec$celulas else mundo_sh2$celulas
+  por_ano <- tapply(cel[, 3], cel[, 2], sum)
+  geral <- setNames(mundo_all[, 2], mundo_all[, 1])
+  dif <- max(abs(por_ano[names(geral)] - geral))
+  if (dif > 1) stop("soma das categorias (", nome_nivel, ") difere do total mundial em ", dif)
 }
 
 denominadores <- list(
@@ -496,7 +721,8 @@ denominadores <- list(
     # Este texto viaja no JSON e pode aparecer na interface, entao ele diz o
     # que a serie 1 do SGS e de fato: PTAX de venda, cotacao de fechamento.
     # Ver data-raw/README_cambio_data.md.
-    cambio = "R$ por US$, media anual da PTAX de venda (fechamento)"
+    cambio = "R$ por US$, media anual da PTAX de venda (fechamento)",
+    mundo = "US$ correntes (BACI/CEPII, convertido de mil US$ na exportacao)"
   ),
   anos_populacao = sort(unique(den_pop$ano)),
   anos_pib = sort(unique(den_pib$ano)),
@@ -512,7 +738,22 @@ denominadores <- list(
     filter(ano %in% den_pib$ano) %>%
     arrange(ano) %>%
     as.matrix() %>%
-    unname()
+    unname(),
+  # Denominador da fatia mundial. Diferente dos outros dois: eles dividem por
+  # algo do LUGAR (municipio, UF, regiao) e este divide por algo do PRODUTO,
+  # entao a chave e a categoria selecionada, nao o escopo geografico.
+  # [ano, valor] em `all`, [cat_idx, ano, valor] nos dois niveis.
+  mundo = list(
+    anos = baci_anos,
+    all = mundo_all,
+    sec_nomes = mundo_sec$nomes,
+    sec = mundo_sec$celulas,
+    sh2_nomes = mundo_sh2$nomes,
+    sh2 = mundo_sh2$celulas,
+    # SH4 pelo CODIGO, que e a chave do product_ranking.json.
+    sh4_codigos = mundo_sh4$codigos,
+    sh4 = mundo_sh4$celulas
+  )
 )
 
 write_json(denominadores, file.path(out_dir, "denominadores.json"), auto_unbox = TRUE)
@@ -610,8 +851,12 @@ top_flor <- mun_prod_ano %>%
 
 top_comb <- bind_rows(top_all, top_flor) %>%
   mutate(
-    lab = ifelse(nchar(sh4_pt) > 60, paste0(substr(sh4_pt, 1, 59), "…"), sh4_pt),
-    nome_sh2 = ifelse(nchar(sh2_pt) > 50, paste0(substr(sh2_pt, 1, 49), "…"), sh2_pt)
+    # A elipse vai como "\u2026" e nao como o caractere: um literal nao-ASCII
+    # no fonte e lido na codificacao da sessao, e numa sessao C o R nao sabe
+    # que aqueles bytes sao UTF-8 e o jsonlite grava "<e2><80><a6>" como
+    # texto. Aconteceu: 182 rotulos do mapa, na prova de locale do F.
+    lab = ifelse(nchar(sh4_pt) > 60, paste0(substr(sh4_pt, 1, 59), "\u2026"), sh4_pt),
+    nome_sh2 = ifelse(nchar(sh2_pt) > 50, paste0(substr(sh2_pt, 1, 49), "\u2026"), sh2_pt)
   )
 
 # As 8 categorias da legenda saem da FREQUENCIA com que a categoria e o produto
@@ -639,7 +884,7 @@ produtos_idx <- top_comb %>%
   filter(!is.na(lab)) %>%
   distinct(lab) %>%
   pull(lab) %>%
-  sort()
+  ordena_texto()
 
 cells <- top_comb %>%
   transmute(
