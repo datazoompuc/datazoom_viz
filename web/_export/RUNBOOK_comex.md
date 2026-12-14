@@ -83,6 +83,9 @@ buscar nada. O script também exporta todos os arquivos do mapa (GeoJSONs e
 `map_data.json`) para a pasta `map/` a partir das geometrias em `global/` e da base longa.
 No `map_data.json`, `cells` traz o produto principal por município/ano ordenado por
 valor FOB: `[municipio_idx, ano, floresta, categoria_idx, produto_idx, valor, fob, kg]`.
+`categorias_en` e `produtos_en` trazem os nomes em inglês na mesma ordem de `categorias` e
+`produtos`. O nome do município vem da própria base do COMEX (o mesmo das outras telas) e,
+para quem nunca exportou, de `data/mapbiomas_cobertura_base.rds`, que o export passa a ler.
 
 O script imprime no final o que escreveu. Se terminar com erro de
 arquivo não encontrado, é porque `data/comex_exp_munic_base.rds` não foi gerado ainda:

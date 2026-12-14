@@ -47,7 +47,10 @@ Em uma frase: **arquitetura diz por quê, guia diz como, runbook diz o que rodar
 - **`export_comex_exp_municipio.R`** — gera todos os dados do app de COMEX
   (JSONs tabulares e GeoJSONs/JSON do mapa) a partir de `data/comex_exp_munic_base.rds`
   e das geometrias em `global/`. Recortes unificados num script só. No `map_data.json`,
-  as células carregam `[municipio_idx, ano, floresta, categoria_idx, produto_idx, valor, fob, kg]`.
+  as células carregam `[municipio_idx, ano, floresta, categoria_idx, produto_idx, valor, fob, kg]`;
+  `categorias`/`produtos` têm os nomes em português e `categorias_en`/`produtos_en`, na
+  mesma ordem, os em inglês. O produto é indexado pelo código SH4, e o rótulo cortado em
+  60 caracteres sai inteiro quando o corte deixaria dois produtos com o mesmo nome.
 
 ### Teste
 

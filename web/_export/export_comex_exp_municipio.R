@@ -809,14 +809,32 @@ sf::write_sf(legal_amazon_boundary, file.path(map_out_dir, "legal_amazon_boundar
 
 municipios_idx <- munic_geo$cod_ibge
 
+# Nome do municipio no tooltip do mapa. O do pacote vem sem acento e em
+# minusculas, e saia "NOVA CANAA DO NORTE" onde o resto do app escreve
+# "Nova Canaã do Norte - MT". Usa o nome da propria base do COMEX, para o mapa
+# dizer o mesmo que as outras telas, e o da base do MapBiomas para os
+# municipios que nunca exportaram (o mapa desenha os 772). Os dois divergem em
+# 7 municipios renomeados pelo IBGE, em que o MDIC mantem a grafia antiga
+# ("Poxoréo", hoje "Poxoréu"); vale a do COMEX.
 muni_dz <- datazoom.amazonia::municipalities %>%
   filter(legal_amazon == 1) %>%
-  transmute(cod_ibge = as.character(code_muni),
-            nome = toupper(name_muni),
-            uf = abbrev_state)
+  transmute(cod_ibge = as.character(code_muni), uf = abbrev_state)
+nome_comex <- base %>%
+  distinct(cod_ibge = as.character(cod_municipio), municipio) %>%
+  transmute(cod_ibge, nome_comex = sub(" - [A-Z]{2}$", "", municipio))
+nome_mapbiomas <- readRDS("data/mapbiomas_cobertura_base.rds") %>%
+  distinct(cod_ibge = as.character(cod_municipio), nome_mapbiomas = municipio)
+stopifnot(!anyDuplicated(nome_comex$cod_ibge), !anyDuplicated(nome_mapbiomas$cod_ibge))
 
 municipio_meta <- data.frame(cod_ibge = municipios_idx) %>%
-  left_join(muni_dz, by = "cod_ibge")
+  left_join(muni_dz, by = "cod_ibge") %>%
+  left_join(nome_comex, by = "cod_ibge") %>%
+  left_join(nome_mapbiomas, by = "cod_ibge") %>%
+  transmute(cod_ibge, nome = coalesce(nome_comex, nome_mapbiomas), uf)
+if (anyNA(municipio_meta$nome) || anyNA(municipio_meta$uf)) {
+  stop("municipio do mapa sem nome ou UF: ",
+       paste(municipio_meta$cod_ibge[is.na(municipio_meta$nome) | is.na(municipio_meta$uf)], collapse = ", "))
+}
 
 sh4_floresta <- c("0301", "0302", "0303", "0304", "0305", "0306",
                   "0801", "0811", "0904", "1207", "1301", "1511",
@@ -827,7 +845,7 @@ tot_prod_ano <- base %>%
   summarise(tot_fob_amazonia = sum(valor_fob), .groups = "drop")
 
 mun_prod_ano <- base %>%
-  group_by(ano, cod_ibge = as.character(cod_municipio), cod_sh4, sh4_pt, sh2_pt) %>%
+  group_by(ano, cod_ibge = as.character(cod_municipio), cod_sh4, sh4_pt, sh2_pt, sh4_en, sh2_en) %>%
   summarise(
     valor_fob_mun = sum(valor_fob),
     kg_mun = sum(kg_liquido),
@@ -849,14 +867,31 @@ top_flor <- mun_prod_ano %>%
   ungroup() %>%
   mutate(floresta = TRUE)
 
+corta_rotulo <- function(x, n) ifelse(nchar(x) > n, paste0(substr(x, 1, n - 1), "\u2026"), x)
+
+# Rotulo de produto do tooltip: o nome cortado em 60 caracteres, a nao ser
+# quando o corte deixa dois produtos com o mesmo rotulo. Acontecia com 63 SH4
+# em 30 rotulos ("Álcool etílico não desnaturado, com um teor alcoólico em…"
+# era o 2207 e o 2208), e como o indice era o proprio rotulo, os dois viravam
+# um produto so no map_data.json. Agora o indice e o codigo, e quem colide
+# leva o nome inteiro.
+rotulo_unico <- function(nome) {
+  lab <- corta_rotulo(nome, 60)
+  colide <- lab %in% lab[duplicated(lab)]
+  lab[colide] <- nome[colide]
+  if (anyDuplicated(lab)) stop("dois produtos do mapa com o mesmo nome inteiro: ",
+                               paste(head(lab[duplicated(lab)], 3), collapse = " | "))
+  lab
+}
+
 top_comb <- bind_rows(top_all, top_flor) %>%
   mutate(
     # A elipse vai como "\u2026" e nao como o caractere: um literal nao-ASCII
     # no fonte e lido na codificacao da sessao, e numa sessao C o R nao sabe
     # que aqueles bytes sao UTF-8 e o jsonlite grava "<e2><80><a6>" como
     # texto. Aconteceu: 182 rotulos do mapa, na prova de locale do F.
-    lab = ifelse(nchar(sh4_pt) > 60, paste0(substr(sh4_pt, 1, 59), "\u2026"), sh4_pt),
-    nome_sh2 = ifelse(nchar(sh2_pt) > 50, paste0(substr(sh2_pt, 1, 49), "\u2026"), sh2_pt)
+    nome_sh2 = corta_rotulo(sh2_pt, 50),
+    nome_sh2_en = corta_rotulo(sh2_en, 50)
   )
 
 # As 8 categorias da legenda saem da FREQUENCIA com que a categoria e o produto
@@ -880,11 +915,11 @@ categoria_counts <- top_comb %>%
   count(nome_sh2, sort = TRUE)
 categorias_idx <- head(categoria_counts$nome_sh2, 8)
 
-produtos_idx <- top_comb %>%
-  filter(!is.na(lab)) %>%
-  distinct(lab) %>%
-  pull(lab) %>%
-  ordena_texto()
+produtos_mapa <- top_comb %>%
+  distinct(cod_sh4, sh4_pt, sh4_en) %>%
+  mutate(lab = rotulo_unico(sh4_pt), lab_en = rotulo_unico(sh4_en))
+if (anyDuplicated(produtos_mapa$cod_sh4)) stop("SH4 do mapa com mais de um nome")
+produtos_mapa <- produtos_mapa[match(ordena_texto(produtos_mapa$lab), produtos_mapa$lab), ]
 
 cells <- top_comb %>%
   transmute(
@@ -892,16 +927,32 @@ cells <- top_comb %>%
     ano = as.integer(ano),
     floresta = as.integer(floresta),
     categoria_idx = ifelse(nome_sh2 %in% categorias_idx, match(nome_sh2, categorias_idx) - 1L, -1L),
-    produto_idx = match(lab, produtos_idx) - 1L,
+    produto_idx = match(cod_sh4, produtos_mapa$cod_sh4) - 1L,
     valor = round(pct, 4),
     fob = round(valor_fob_mun),
     kg = round(kg_mun)
   )
 
+# Nomes em ingles, na mesma ordem dos indices (que seguem os nomes em
+# portugues). Antes o mapa em ingles mostrava a legenda e os produtos em
+# portugues. Os produtos ja saem pareados pelo codigo (produtos_mapa); as
+# categorias saem do nome, e cada uma tem que ter UMA traducao.
+traduz <- function(pt, de, para) {
+  pares <- distinct(top_comb, pt = .data[[de]], en = .data[[para]]) %>% filter(!is.na(pt))
+  if (anyDuplicated(pares$pt)) {
+    stop("nome do mapa com mais de uma traducao: ", paste(head(pares$pt[duplicated(pares$pt)], 5), collapse = " | "))
+  }
+  en <- pares$en[match(pt, pares$pt)]
+  if (anyNA(en)) stop("nome do mapa sem traducao: ", paste(head(pt[is.na(en)], 5), collapse = " | "))
+  en
+}
+
 map_data <- list(
   municipios = municipio_meta,
   categorias = categorias_idx,
-  produtos = produtos_idx,
+  categorias_en = traduz(categorias_idx, "nome_sh2", "nome_sh2_en"),
+  produtos = produtos_mapa$lab,
+  produtos_en = produtos_mapa$lab_en,
   cells = cells %>% as.matrix() %>% unname()
 )
 
