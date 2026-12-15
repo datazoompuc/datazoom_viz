@@ -18,6 +18,8 @@ o do 2º em 14/08. Ele tem 4 etapas:
 1. **Checa** se o IBGE mudou algo (`scripts/pnadc_checa.R`): lê só a lista de arquivos do FTP (nome, data e tamanho) e
    compara com a assinatura salva em `data/ibge_pnadc_fonte.csv`. **Se for igual, o workflow para aqui**, sem baixar nada.
    O download pesado só roda se houver trimestre novo ou arquivo republicado. A opção `forcar` ignora a comparação.
+   Na rodada agendada, se o PR automático anterior (`pnadc/atualizacao-automatica`) ainda estiver aberto, o workflow
+   para antes da checagem: a assinatura só muda quando esse PR entra na `main`.
 2. **Lista** os trimestres que existem no FTP (`scripts/pnadc_matriz.R`).
 3. **Processa um ano por job** (em paralelo): baixa e calcula as 3 bases daquele ano (`data-raw/ibge_pnadc.R`).
 4. **Junta** os anos (`scripts/pnadc_combina.R`), confere e grava as bases, e abre um PR (se *abrir_pr* estiver marcado, ou

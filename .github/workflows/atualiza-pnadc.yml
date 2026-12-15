@@ -35,18 +35,35 @@ jobs:
     outputs:
       mudou: ${{ steps.checagem.outputs.mudou }}
     steps:
+      # Na rodada agendada, se o PR automatico anterior ainda esta aberto, para aqui:
+      # a assinatura em data/ so muda quando ele entra na main, entao a checagem
+      # acusaria a mesma mudanca todo dia e baixaria tudo de novo.
+      - name: PR automatico ainda aberto?
+        id: pr_aberto
+        if: ${{ github.event_name == 'schedule' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          n=$(gh pr list --repo "$GITHUB_REPOSITORY" --head pnadc/atualizacao-automatica --state open --json number --jq length)
+          echo "aberto=$([ "$n" -gt 0 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          [ "$n" -gt 0 ] && echo "PR pnadc/atualizacao-automatica aberto: revise e faca o merge dele antes. Nada a fazer hoje." || true
+
       - uses: actions/checkout@v4
+        if: ${{ steps.pr_aberto.outputs.aberto != 'true' }}
 
       - uses: r-lib/actions/setup-r@v2
+        if: ${{ steps.pr_aberto.outputs.aberto != 'true' }}
         with:
           use-public-rspm: true   # pacotes ja compilados (segundos, em vez de 15 min compilando)
 
       - name: Dependencias do sistema
+        if: ${{ steps.pr_aberto.outputs.aberto != 'true' }}
         run: |
           sudo apt-get update
           sudo apt-get install -y build-essential libssl-dev libcurl4-openssl-dev libxml2-dev
 
       - name: Instalar httr2
+        if: ${{ steps.pr_aberto.outputs.aberto != 'true' }}
         run: |
           Rscript -e "install.packages('httr2', repos = 'https://cloud.r-project.org')"
           Rscript -e "stopifnot(requireNamespace('httr2', quietly = TRUE))"
@@ -55,6 +72,7 @@ jobs:
       # Com "forcar" ligado, baixa tudo mesmo que o IBGE nao tenha mudado nada.
       - name: Comparar o FTP com a ultima atualizacao
         id: checagem
+        if: ${{ steps.pr_aberto.outputs.aberto != 'true' }}
         env:
           PNADC_ANOS: ${{ inputs.anos }}
           PNADC_FORCAR: ${{ inputs.forcar }}
@@ -73,6 +91,7 @@ jobs:
             }
 
       - name: Guardar a assinatura nova do FTP
+        if: ${{ steps.pr_aberto.outputs.aberto != 'true' }}
         uses: actions/upload-artifact@v4
         with:
           name: fonte-pnadc
