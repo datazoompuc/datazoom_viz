@@ -6,9 +6,9 @@ name: Atualiza PNADC
 # e revisado retroativamente, entao TODOS os trimestres precisam ser baixados de novo.
 
 on:
-  # toda segunda: checa se o IBGE mudou algo e, se mudou, baixa tudo e abre PR
+  # checa se o IBGE mudou algo e, se mudou, baixa tudo e abre PR
   schedule:
-    - cron: '0 11 * * 1'
+    - cron: '0 12 10-28 2,4,5,8,11 *' # 09:00 de Brasília, diariamente nos dias 10 a 28 de fev, abr, mai, ago e nov (divulgação da PNADC)
   workflow_dispatch:
     inputs:
       anos:

@@ -1,0 +1,279 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How to read the Legal Amazon exports app</title>
+<meta name="description" content="A tour of the six views in the Legal Amazon exports app: the path to each one and what it shows.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+Pro:wght@400;600;700&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
+<style>
+  /* Os mesmos tokens do app (style.css), para o guia não parecer outro site. */
+  :root {
+    --font-ui: "Source Sans Pro", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+    --font-display: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+    --ink: #221d17;
+    --muted: #6b6156;
+    --border: #e4ded3;
+    --surface: #fff;
+    --fundo: #faf8f4;
+    --sidebar-a: #4a9aa0;
+    --sidebar-b: #2c5f64;
+    --bar: #d9622b;
+    --bar-soft: #f7e3d6;
+  }
+
+  * { box-sizing: border-box; }
+
+  html, body {
+    margin: 0;
+    font-family: var(--font-ui);
+    font-size: 1rem;
+    line-height: 1.6;
+    color: var(--ink);
+    background: var(--fundo);
+  }
+
+  .capa {
+    background: linear-gradient(135deg, var(--sidebar-b), var(--sidebar-a));
+    color: #fff;
+    padding: 40px 16px 32px;
+  }
+  .faixa { max-width: 760px; margin: 0 auto; }
+  .sobretitulo {
+    font-family: var(--font-display);
+    font-size: 0.75rem;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    opacity: 0.85;
+    margin: 0 0 8px;
+  }
+  .capa h1 {
+    font-size: clamp(1.6rem, 4.5vw, 2.3rem);
+    line-height: 1.2;
+    margin: 0 0 10px;
+    text-wrap: balance;
+  }
+  .capa p { margin: 0; opacity: 0.92; }
+  .capa a { color: #fff; }
+
+  main { max-width: 760px; margin: 0 auto; padding: 8px 16px 64px; }
+
+  .aviso {
+    background: var(--bar-soft);
+    border-left: 3px solid var(--bar);
+    padding: 12px 16px;
+    margin: 24px 0;
+    font-size: 0.95rem;
+  }
+  .aviso strong { color: #8d3c12; }
+
+  h2 {
+    font-size: 1.25rem;
+    margin: 40px 0 4px;
+    padding-bottom: 6px;
+    border-bottom: 2px solid var(--sidebar-a);
+    text-wrap: balance;
+  }
+  h3 { font-size: 1.02rem; margin: 26px 0 8px; }
+
+  .passo, .insight { margin: 0 0 10px; padding-left: 14px; border-left: 2px solid var(--border); }
+  .passo {
+    font-family: var(--font-display);
+    font-size: 0.82rem;
+    color: var(--muted);
+    line-height: 1.5;
+  }
+  .passo b { color: var(--sidebar-b); font-weight: 500; }
+  .insight { border-left-color: var(--sidebar-a); }
+  .insight b { color: var(--sidebar-b); }
+
+  figure.tela {
+    margin: 0 0 4px;
+    font-family: var(--font-display);
+    font-size: 0.72rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  footer {
+    max-width: 760px;
+    margin: 0 auto;
+    padding: 24px 16px 48px;
+    border-top: 1px solid var(--border);
+    font-size: 0.85rem;
+    color: var(--muted);
+  }
+  footer a { color: var(--sidebar-b); }
+
+  a:focus-visible, button:focus-visible {
+    outline: 2px solid var(--bar);
+    outline-offset: 2px;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --ink: #f1ece4;
+      --muted: #b3a999;
+      --border: #3a342c;
+      --surface: #262119;
+      --fundo: #1b1711;
+      --bar-soft: #40241a;
+    }
+    :root:not([data-theme="light"]) .aviso strong { color: #f0a077; }
+  }
+</style>
+</head>
+<body>
+
+<div class="capa">
+  <div class="faixa">
+    <p class="sobretitulo">Legal Amazon</p>
+    <h1>How to read the exports app</h1>
+    <p>A tour of the six views: the path to each one and what it shows.
+       <a href="index.html?lang=en">Open the app</a> · <a href="guia.html">Versão em português</a></p>
+  </div>
+</div>
+
+<main>
+
+  <div class="aviso">
+    <strong>The figures on this page come from a reading taken in December 2026</strong>, with
+    Comex Stat data through 2026 and 2025 as the last complete year. The app is updated monthly and
+    MDIC revises earlier years, so expect small differences when you reproduce a step. What does not
+    change is the path and the reading.
+  </div>
+
+  <h2>1. Ranking — who exports the most in a year</h2>
+  <figure class="tela">Year: 2025 · State: all states</figure>
+
+  <h3>1.1. Ranking of municipalities</h3>
+  <p class="passo"><b>Path:</b> Ranking → Value and Quantity → Municipalities → All products</p>
+  <p class="insight">US$ 64.3 bn and 277.4 Mt in total. By value, Canaã dos Carajás - PA
+    (US$ 6.6 bn) and Parauapebas - PA (US$ 5.3 bn) lead, followed by Barcarena, Marabá and
+    Sorriso. By weight, Canaã and Parauapebas alone account for 58.3% of the total, while Marabá
+    drops out of the top 15 because it exports copper, high in value and low in weight.</p>
+
+  <p class="passo"><b>Path:</b> Ranking → Value and Quantity → Municipalities → Section (SEC), Chapter (SH2) and Specific product (SH4)</p>
+  <p class="insight">Local specialisation is strong: Sorriso - MT and Balsas - MA lead in soya
+    beans; Diamantino - MT and Rolim de Moura - RO in frozen beef; Canaã and Parauapebas in ores;
+    and Godofredo Viana - MA in gold (US$ 241.4 M).</p>
+
+  <h3>1.2. Ranking of products</h3>
+  <p class="passo"><b>Path:</b> Ranking → Value and Quantity → Products → Section (SEC), Chapter (SH2) and Specific product (SH4)</p>
+  <p class="insight">In dollars, agriculture leads: Vegetable products at 38.4% against 25.3% for
+    Mineral products, pulled by soya beans (US$ 18.4 bn) ahead of iron ore. By weight the order
+    flips: iron ore alone is 61.4% of all tonnage.</p>
+
+  <h3>1.3. Ranking of countries</h3>
+  <p class="passo"><b>Path:</b> Ranking → Value and Quantity → Countries</p>
+  <p class="insight">Heavy concentration in China, which takes 41.8% of the value (US$ 26.9 bn) and
+    56.8% of the physical weight, far ahead of Spain, Canada and the United States.</p>
+
+  <h2>2. Composition — how the export basket splits</h2>
+  <figure class="tela">Series 1997–2026 · State: all states</figure>
+
+  <h3>2.1. Composition by state</h3>
+  <p class="passo"><b>Path:</b> Composition → Value and Quantity → State → Section (SEC) and Chapter (SH2)</p>
+  <p class="insight">Clear specialisation in 2025: Pará holds 97.3% of the value of mineral products
+    (and 98.7% of the weight); Mato Grosso concentrates 68.7% of vegetable products; and in animal
+    products the leaders are MT (46.9%), PA and RO. In grains (SH2), MA, PA, TO and RO gain a
+    visible share after 2012.</p>
+
+  <h3>2.2. Composition by products</h3>
+  <p class="passo"><b>Path:</b> Composition → Value and Quantity → Products → Section (SEC) and Chapter (SH2)</p>
+  <p class="insight">From 1997 (US$ 3.4 bn) to 2025 (US$ 64.3 bn), wood fell from 13.6% to under 1%,
+    while agribusiness (56.5% of the value, adding vegetable products, animal products and prepared
+    foodstuffs) overtook minerals (25.3%). By weight, however, minerals still dominate (64.4% in
+    2025).</p>
+
+  <h2>3. Explore — the path of each series</h2>
+  <figure class="tela">Series 1997–2026 · State: all states</figure>
+
+  <h3>3.1. Explore by municipalities</h3>
+  <p class="passo"><b>Path:</b> Explore → Value and Quantity → Municipalities → All products
+    (+ Log scale and Indexed to first year (=100))</p>
+  <p class="insight">Among the five default municipalities (Parauapebas, Canaã dos Carajás,
+    Barcarena, São Luís and Rondonópolis), Canaã starts from zero in 1997, takes off after 2017
+    (the S11D mine) and overtakes Parauapebas in 2025 (US$ 6.6 bn and 84.9 Mt). Indexed to
+    1997=100, Barcarena grew 40.4x and Rondonópolis 14.4x, while Marabá grew 76x and Manaus fell
+    from its 2005 peak (US$ 2.2 bn) to US$ 794.6 M.</p>
+
+  <h3>3.2. Explore by products and countries</h3>
+  <p class="passo"><b>Path:</b> Explore → Value and Quantity → Products (SEC/SH2) and Countries</p>
+  <p class="insight">In value, the vegetable-products curve crosses above mineral products in recent
+    years (US$ 24.7 bn vs. US$ 16.3 bn), with no crossing by weight. Among destinations, China
+    breaks away vertically from 2008–2010, leaving every other country on an almost flat line.</p>
+
+  <h2>4. Change — what moved between two years</h2>
+  <figure class="tela">Year A: 1997 · Year B: 2025 · State: all states</figure>
+
+  <h3>4.1. Change by municipalities</h3>
+  <p class="passo"><b>Path:</b> Change → Value and Quantity → 1997 vs. 2025 → Municipalities → All products</p>
+  <p class="insight">Largest nominal gains in Canaã dos Carajás (+US$ 6.6 bn | +84.9 Mt),
+    Parauapebas (+US$ 4.4 bn), Barcarena (+US$ 3.2 bn), Marabá (+US$ 3.1 bn) and Sorriso
+    (+US$ 2.7 bn). The largest drops in value are in former timber hubs such as Almeirim - PA
+    (−US$ 43.3 M) and Breves - PA (−US$ 36.4 M).</p>
+
+  <h3>4.2. Change by products and countries</h3>
+  <p class="passo"><b>Path:</b> Change → Value and Quantity → 1997 vs. 2025 → Products (SEC/SH2) and Countries</p>
+  <p class="insight">Largest gains in value: vegetable products (+US$ 24.2 bn) and mineral products
+    (+US$ 15.3 bn); by weight, minerals (+131.9 Mt) beat vegetable products (+71.5 Mt). Among
+    countries, China leads the expansion by a wide margin (+US$ 26.8 bn and +156.0 Mt).</p>
+
+  <h2>5. Trends — thirty years added up</h2>
+  <figure class="tela">Cumulative 1997–2026 · State: all states</figure>
+
+  <h3>5.1. Trends by municipalities</h3>
+  <p class="passo"><b>Path:</b> Trends → Value and Quantity → Municipalities → All products</p>
+  <p class="insight">Over 30 years Parauapebas - PA still leads comfortably (US$ 143.7 bn and
+    2,459.7 Mt), more than double Canaã dos Carajás - PA (US$ 64.7 bn and 679.9 Mt), followed by
+    Barcarena - PA and São Luís - MA.</p>
+
+  <h3>5.2. Trends by products and countries</h3>
+  <p class="passo"><b>Path:</b> Trends → Value and Quantity → Products (SEC/SH2) and Countries</p>
+  <p class="insight">Over 30 years vegetable products (US$ 269.6 bn) and mineral products
+    (US$ 259.1 bn) are in a near tie by value, but by weight minerals (3,544.6 Mt) are 4.5x larger.
+    Among countries, China dominates the cumulative total with US$ 276.1 bn and 2,123.2 Mt.</p>
+
+  <h2>6. Map — where the products leave from</h2>
+  <figure class="tela">Year: 2025 vs. 1997 · State: all states</figure>
+
+  <p class="passo"><b>Path:</b> Map → 1997 vs. 2025 → Variables: All Products</p>
+  <p class="insight">Exporting municipalities rose from 130 (1997) to 276 (2025). In 1997 wood was
+    the number one category in 61 municipalities (46.9%); in 2025 oilseeds/soya (73 municipalities)
+    and meat (42) dominate the map, while wood is down to 38.</p>
+
+  <p class="passo"><b>Path:</b> Map → 2025 → Variables: Forest Compatible and Forest Compatible?</p>
+  <p class="insight">Only 80 of the 772 municipalities (10.4%) exported a forest-compatible product
+    in 2025, led by oilseeds (25 municipalities), fish and crustaceans (20) and prepared fruit and
+    vegetables (18). Castanhal - PA is the most concentrated case: it accounts for 98% of all the
+    pepper the Legal Amazon exports (US$ 111.2 M). Of the 276 exporters, 253 (91.7%) have a
+    <b>non</b> forest-compatible product as their main export, and only 23 (8.3%) are led by a
+    forest item, such as Inhangapi - PA and Tomé-Açu - PA.</p>
+
+  <h2>Before you quote a figure</h2>
+  <p class="insight">Exports are attributed to the <b>exporting company's registered address</b>,
+    not to the municipality where the goods were produced. That is an MDIC rule, and it explains
+    why small towns with a trading company rank high in some views. The last year of the series is
+    usually <b>incomplete</b> and is flagged as partial: a drop in the final point of a chart is
+    almost always the calendar, not trade.</p>
+
+  <p class="insight">One more thing about the Map: its product and category names are shown in
+    Portuguese even when the app is in English, because those labels travel with the data rather
+    than with the interface.</p>
+
+</main>
+
+<footer>
+  <p>Data source:
+    <a href="https://www.gov.br/produtividade-e-comercio-exterior/pt-br/assuntos/comercio-exterior/estatisticas/base-de-dados-bruta/"
+       target="_blank" rel="noreferrer noopener">Comex Stat</a>, MDIC.
+    Reading taken in December 2026.</p>
+  <p><a href="index.html?lang=en">Back to the app</a> · <a href="guia.html">Versão em português</a></p>
+</footer>
+
+</body>
+</html>

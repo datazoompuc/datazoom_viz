@@ -10,8 +10,10 @@ Um único script, `data-raw/ibge_pnadc.R`, gera as 3 bases (taxas, atividades e 
 
 ## 2. Como atualizar
 
-**Pelo GitHub (recomendado):** o workflow *Atualiza PNADC* (aba *Actions*) roda toda segunda-feira e também pode ser
-disparado à mão (*Run workflow*). Ele tem 4 etapas:
+**Pelo GitHub (recomendado):** o workflow *Atualiza PNADC* (aba *Actions*) roda todos os dias entre os dias 10 e 28 dos
+meses de divulgação (fev, abr, mai, ago e nov), às 12:00 UTC, e também pode ser disparado à mão (*Run workflow*). O
+arquivo de microdados nem sempre aparece no FTP no dia da divulgação: em 2026, o do 1º trimestre foi postado em 24/04 e
+o do 2º em 14/08. Ele tem 4 etapas:
 
 1. **Checa** se o IBGE mudou algo (`scripts/pnadc_checa.R`): lê só a lista de arquivos do FTP (nome, data e tamanho) e
    compara com a assinatura salva em `data/ibge_pnadc_fonte.csv`. **Se for igual, o workflow para aqui**, sem baixar nada.
@@ -19,7 +21,7 @@ disparado à mão (*Run workflow*). Ele tem 4 etapas:
 2. **Lista** os trimestres que existem no FTP (`scripts/pnadc_matriz.R`).
 3. **Processa um ano por job** (em paralelo): baixa e calcula as 3 bases daquele ano (`data-raw/ibge_pnadc.R`).
 4. **Junta** os anos (`scripts/pnadc_combina.R`), confere e grava as bases, e abre um PR (se *abrir_pr* estiver marcado, ou
-   na execução semanal). O campo `anos` serve só para teste: com ele, a serie fica parcial e o PR nao e aberto.
+   na execução agendada). O campo `anos` serve só para teste: com ele, a serie fica parcial e o PR nao e aberto.
 
 **À mão:**
 

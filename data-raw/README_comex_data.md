@@ -20,6 +20,8 @@ O último ano vem do `available_time` do manifest do `datazoom.amazonia` (`ano_i
 
 O servidor do MDIC (balanca.mdic.gov.br) costuma derrubar conexões em arquivos grandes. Por isso os downloads usam o curl do sistema, que retoma de onde caiu e repete em caso de erro, e o script tenta cada ano até 5 vezes. Os anos já baixados ficam guardados, então, se o script parar em algum ano, basta rodar de novo na mesma sessão do R.
 
+O script para sem gravar se uma grafia errada que ele corrige (ver "Rótulos corrigidos" abaixo) não aparecer mais nos nomes do MDIC. Isso quer dizer que a fonte foi consertada: apague a entrada correspondente de `CORRECOES_ROTULO` (e de `NOMES_ANTIGOS` no `app.js` só se não houver mais link publicado com a grafia velha) e rode de novo.
+
 O script precisa do `datazoom.amazonia` com o PR "Comex resolver migration" (#354), já no master: o ano final e a URL dos arquivos de nomes do MDIC (linha `comex_dic` do manifest) são lidos com funções internas do pacote (`:::`).
 
 ## Arquivo gerado
@@ -48,15 +50,36 @@ Os nomes de produto vêm do `NCM_SH.csv`, os de país do `PAIS.csv` e os de muni
 - **Sem deflator.** Decisão de out/2026: valor nominal e quantidade (kg). A quantidade serve de base para calcular valor real depois.
 - **Ano parcial.** O ano mais recente pode ter menos de 12 meses (em 2026, só parte do ano). `n_meses` e `ano_parcial` marcam isso. Nas séries, o último ponto cai por esse motivo.
 - **País de destino.** A base não soma sobre países: para obter o total por município e produto, some `valor_fob` e `kg_liquido` agrupando por `ano`, `cod_sh4`, `cod_municipio` e `uf`.
+- **O município é o da SEDE do exportador, não o da produção.** O MDIC atribui a exportação ao domicílio fiscal da empresa exportadora, "independente da UF onde tenham sido produzidas/extraídas as mercadorias exportadas" ([FAQ do MDIC](https://www.gov.br/mdic/pt-br/assuntos/comercio-exterior/estatisticas/perguntas-frequentes-faq)). Município e produção só coincidem quando o exportador é o próprio produtor. O MDIC avisa que isso concentra a estatística em municípios com porto, e na prática também nos de sede de trading.
 
-## Arquivos legados em `data/`
+  Isso vira ruído visível em qualquer indicador que compare a exportação com a economia local. Dividindo pelo PIB municipal, Tupirama (TO) dá 571% em 2023 e 29 municípios passam de 100% (a mediana é 8%). Parte disso é real, porque exportação é valor bruto e PIB é valor adicionado; parte é a sede do exportador.
+- **Os totais por UF não batem com os do módulo "Dados Gerais" do MDIC**, e isso é esperado: lá a atribuição é ao estado PRODUTOR, aqui é à sede do exportador. O próprio MDIC diz que os dois módulos têm metodologias distintas e não devem ser comparados ([FAQ, item 10](https://www.gov.br/mdic/pt-br/assuntos/comercio-exterior/estatisticas/perguntas-frequentes-faq/12-por-que-a)).
+- **Rótulos corrigidos.** O MDIC publica três erros de digitação em nomes de seção: "indútrias" (capítulos 16 a 24) e "dossociação" (capítulo 15) em `sec_pt`, e "clevage" (capítulo 15) em `sec_en`. O script corrige para "indústrias", "dissociação" e "cleavage" antes das checagens (`CORRECOES_ROTULO` em `comex.R`). Nada mais é alterado nos nomes da fonte.
+- **Município só existe até SH4.** O MDIC não publica o detalhe municipal abaixo disso, para preservar o sigilo da pessoa jurídica.
 
-Os arquivos pré-agregados antigos `comex_exp_*` (bases largas, transpostas, % mundial e dicionários CSV) foram removidos de `data/`. Ficam três arquivos:
-- `comex_exp_munic_base.rds`: a base central longa gerada por este script.
-- `comex_exp_munic_sh4_sel.rds`: produtos selecionados, lido pelo app Shiny `apps/app_map_comex_exp_sh4_sel.R`. Nenhum script de `data-raw/` o gera hoje.
-- `comex_munic_raw.rds`: dado bruto antigo. Nenhum app ou script o lê.
+## Arquivos em `data/`
+
+Sobra **um arquivo**: `data/comex_exp_munic_base.rds`, a base central longa gerada por
+este script. Todos os `comex_exp_*` antigos (bases largas, matrizes transpostas, % mundial
+e os dicionários CSV), o `comex_exp_munic_sh4_sel.rds` do mapa e o `comex_munic_raw.rds`
+foram removidos.
+
+Toda a geração de JSON e GeoJSON da visualização web (`web/comex_exp_municipio/`) sai
+dessa base, por `web/_export/export_comex_exp_municipio.R`. O mapa deixou de ter script
+próprio: era `export_comex_mapa.R`, hoje faz parte do mesmo export.
+
+Os apps Shiny que liam os arquivos removidos continuam no repositório e **vão quebrar se
+forem redeployados**, porque o `config/app_manifest.csv` ainda resolve as dependências
+pelos nomes antigos. Estão listados nas Pendências.
 
 ## Pendências
 
-- `paises_traducao.csv` é lido pelo `app_rk_comex_exp_paises.R`; script que o gera não identificado.
-- `apps/app_map_comex_exp_sh4_sel.R` ainda lê `comex_exp_munic_sh4_sel_dic.csv` e `_dic_en.csv`, que foram removidos de `data/`.
+Os oito apps Shiny do COMEX foram **removidos** em nov/2026, junto com os
+`scripts/` e as entradas em `config/`. Três viraram o app estático em
+`web/comex_exp_municipio/` (a série temporal original, o ranking de produtos
+SH4 e o mapa, hoje a vista Mapa) e cinco saíram da página do site.
+
+Eles continuam publicados no shinyapps.io até alguém encerrar por lá, e as
+páginas dos cinco continuam no repositório do site.
+
+- `data/paises_traducao.csv` ficou órfão: era lido pelo `app_rk_comex_exp_paises.R`, que foi removido, e nenhum script de `data-raw/` o gera. Pode sair numa limpeza.

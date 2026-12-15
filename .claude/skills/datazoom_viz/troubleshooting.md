@@ -234,3 +234,20 @@ Afeta qualquer app que use algo de `apps/www/`, não só o logo — vale reconfe
 - Qualquer código com efeito colateral que precise rodar em toda mudança de input (ex: `updateQueryString()`) tem que ficar **fora** do bloco cacheado: num cache hit o corpo do `render*` não executa, então o efeito colateral simplesmente não dispara. Em `map_dz_munic_prodes`, isso significou tirar `update_my_queryString()` de dentro do `renderLeaflet` e colocar num `observe({})` à parte antes de adicionar o `bindCache`.
 
 ---
+
+---
+
+## Dependência que o manifest aponta e não existe
+
+Conferido em 08/12/2026, três apps têm no `config/app_manifest.csv` caminho
+para arquivo que não está no repositório. Quem pegar um deles trava no
+carregamento, e o erro não diz que o problema é de dado faltando:
+
+| app | o que falta |
+|---|---|
+| `bar_dz_varias_amazonias` e `bar_dz_varias_amazonias_en` | `data/dz_varias_amazonias_cross_section.rds` e os dois dicionários. O script que gera a base existe (`data-raw/dz_varias_amazonias_cross_section.R`), então o conserto é rodá-lo |
+| `map_cattle_en` | `data/legal_amazon_boundary.rds` e `data/states_boundary.rds`. Os dois arquivos **existem, em `global/`**, não em `data/`; é o caminho que está errado |
+
+Antes de concluir que falta arquivo, separe a célula por `;`: `db_file` e
+`dictionary_files` guardam vários caminhos numa célula só, e testar a string
+inteira como se fosse um caminho acusa falta onde não há.
