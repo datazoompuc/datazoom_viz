@@ -27,6 +27,27 @@ dicionários CSV por idioma) **não são modelo**: o modelo são os scripts abai
 
 Cada base tem um `data-raw/README_<fonte>_data.md` (ver "README da base" abaixo).
 
+## 0. Download: sempre pelo pacote
+
+Os dados da base vêm sempre de uma função de download dos pacotes do Data Zoom
+(`datazoom.amazonia::load_*()`, `datazoom.saude::load_*()`, `datazoom.social::load_pnadc()`),
+nunca de uma consulta direta à fonte (API do SIDRA, `download.file` de uma URL escrita
+no script, FTP). O pacote é quem resolve o endereço pelo manifest, acompanha a fonte
+(resolvers) e trata as mudanças de tabela. O script que vai direto à fonte não vê essas
+mudanças e acaba repetindo, pior, o que o pacote já faz.
+
+- Se o pacote não baixa o que a base precisa (ano novo, tabela nova, nível geográfico),
+  a correção é no pacote, e o script espera ou usa a versão do GitHub
+  (`remotes::install_github(...)`). Antes de concluir que falta algo, atualize o pacote
+  instalado. Já aconteceu de um script do CEMPRE ir direto à API do SIDRA e fixar 2021
+  porque o pacote instalado estava desatualizado: o `load_cempre()` da versão do GitHub já
+  cobria 2006–2024 e devolvia exatamente os mesmos valores.
+- Pré-baixar o arquivo grande para ter retomada é aceitável, desde que a URL venha do
+  manifest (`datazoom.amazonia:::dataset_url()`) e a leitura continue pelo `load_*()`
+  (`baci.R` registra o zip no cache do pacote e lê com `load_baci()`).
+- Exceção: uma fonte que nenhum pacote cobre (hoje, o câmbio do Banco Central em
+  `cambio.R`). Diga no README que o download é direto e por quê.
+
 ## 1. Anos: sempre do manifest do pacote
 
 O ano final (e os anos disponíveis) vêm do `available_time` do manifest do
@@ -173,6 +194,7 @@ O README descreve o script **atual**: ao mudar o script, atualize o README no me
 
 ## Checklist de um script novo
 
+- [ ] Download pelo `load_*()` do pacote, não direto da fonte (exceção justificada no README)
 - [ ] Anos do manifest (`dataset_meta` + `parse_years`), com `ano_inicial` e `ano_final_manual`
 - [ ] Link fixo ou link que muda? Checagem de atualização só no primeiro caso
 - [ ] Base longa única, chave definida, rótulos PT/EN juntados, sem auxiliares desnecessários
