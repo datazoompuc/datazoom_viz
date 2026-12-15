@@ -1,0 +1,262 @@
+name: Atualiza PNADC
+
+# Regera as bases da PNADC (taxas, atividades e ocupacoes) a partir do IBGE.
+# O trabalho e dividido: 1 job por ano (rodam em paralelo), e um job final junta tudo.
+# Motivo: o runner do GitHub tem pouco disco e memoria, e o deflator do IBGE
+# e revisado retroativamente, entao TODOS os trimestres precisam ser baixados de novo.
+
+on:
+  # checa se o IBGE mudou algo e, se mudou, baixa tudo e abre PR
+  schedule:
+    - cron: '0 12 10-28 2,4,5,8,11 *' # 09:00 de Brasília, diariamente nos dias 10 a 28 de fev, abr, mai, ago e nov (divulgação da PNADC)
+  workflow_dispatch:
+    inputs:
+      anos:
+        description: 'Anos a processar, separados por espaco (ex.: 2024). Em branco = 2012 ate hoje. Use so para teste.'
+        required: false
+        default: ''
+      forcar:
+        description: 'Baixar tudo mesmo que o IBGE nao tenha mudado nada desde a ultima atualizacao'
+        type: boolean
+        default: false
+      abrir_pr:
+        description: 'Abrir PR com as bases novas (so funciona com "anos" em branco)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  checa:
+    name: Checar se o IBGE mudou
+    runs-on: ubuntu-latest
+    outputs:
+      mudou: ${{ steps.checagem.outputs.mudou }}
+    steps:
+      # Na rodada agendada, se o PR automatico anterior ainda esta aberto, para aqui:
+      # a assinatura em data/ so muda quando ele entra na main, entao a checagem
+      # acusaria a mesma mudanca todo dia e baixaria tudo de novo.
+      - name: PR automatico ainda aberto?
+        id: pr_aberto
+        if: ${{ github.event_name == 'schedule' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          n=$(gh pr list --repo "$GITHUB_REPOSITORY" --head pnadc/atualizacao-automatica --state open --json number --jq length)
+          echo "aberto=$([ "$n" -gt 0 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          [ "$n" -gt 0 ] && echo "PR pnadc/atualizacao-automatica aberto: revise e faca o merge dele antes. Nada a fazer hoje." || true
+
+      - uses: actions/checkout@v4
+        if: ${{ steps.pr_aberto.outputs.aberto != 'true' }}
+
+      - uses: r-lib/actions/setup-r@v2
+        if: ${{ steps.pr_aberto.outputs.aberto != 'true' }}
+        with:
+          use-public-rspm: true   # pacotes ja compilados (segundos, em vez de 15 min compilando)
+
+      - name: Dependencias do sistema
+        if: ${{ steps.pr_aberto.outputs.aberto != 'true' }}
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential libssl-dev libcurl4-openssl-dev libxml2-dev
+
+      - name: Instalar httr2
+        if: ${{ steps.pr_aberto.outputs.aberto != 'true' }}
+        run: |
+          Rscript -e "install.packages('httr2', repos = 'https://cloud.r-project.org')"
+          Rscript -e "stopifnot(requireNamespace('httr2', quietly = TRUE))"
+
+      # Compara a lista de arquivos do FTP com a assinatura salva em data/ibge_pnadc_fonte.csv.
+      # Com "forcar" ligado, baixa tudo mesmo que o IBGE nao tenha mudado nada.
+      - name: Comparar o FTP com a ultima atualizacao
+        id: checagem
+        if: ${{ steps.pr_aberto.outputs.aberto != 'true' }}
+        env:
+          PNADC_ANOS: ${{ inputs.anos }}
+          PNADC_FORCAR: ${{ inputs.forcar }}
+        run: Rscript scripts/pnadc_checa.R
+
+      # So na rodada agendada: avisa no Slack que o IBGE publicou algo novo
+      - name: Avisar no Slack que ha atualizacao
+        if: ${{ steps.checagem.outputs.mudou == 'true' && github.event_name == 'schedule' }}
+        uses: slackapi/slack-github-action@v2.1.0
+        with:
+          webhook: ${{ secrets.SLACK_WEBHOOK_URL }}
+          webhook-type: incoming-webhook
+          payload: |
+            {
+              "text": ":bar_chart: *PNADC: o IBGE publicou dados novos*\n\nO workflow _Atualiza PNADC_ vai baixar tudo de novo e abrir um PR com as bases atualizadas. Quando o PR aparecer, é só revisar e fazer o redeploy dos apps.\n\n_<https://github.com/datazoompuc/datazoom_viz/actions/workflows/atualiza-pnadc.yml|Ver o workflow>_"
+            }
+
+      - name: Guardar a assinatura nova do FTP
+        if: ${{ steps.pr_aberto.outputs.aberto != 'true' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: fonte-pnadc
+          path: fonte_nova/ibge_pnadc_fonte.csv
+          retention-days: 14
+
+  matriz:
+    name: Lista de anos e trimestres
+    needs: checa
+    if: ${{ needs.checa.outputs.mudou == 'true' }}
+    runs-on: ubuntu-latest
+    outputs:
+      matriz: ${{ steps.lista.outputs.matriz }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true   # pacotes ja compilados (segundos, em vez de 15 min compilando)
+
+      - name: Dependencias do sistema
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential libssl-dev libcurl4-openssl-dev libxml2-dev
+
+      - name: Instalar httr2
+        run: |
+          Rscript -e "install.packages('httr2', repos = 'https://cloud.r-project.org')"
+          Rscript -e "stopifnot(requireNamespace('httr2', quietly = TRUE))"
+
+      - name: Montar a lista
+        id: lista
+        env:
+          PNADC_ANOS: ${{ inputs.anos }}
+        run: Rscript scripts/pnadc_matriz.R
+
+  processa:
+    name: PNADC ${{ matrix.ano }}
+    needs: matriz
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      max-parallel: 4   # poucos downloads ao mesmo tempo, para nao sobrecarregar o FTP do IBGE
+      matrix: ${{ fromJSON(needs.matriz.outputs.matriz) }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true   # pacotes ja compilados (segundos, em vez de 15 min compilando)
+
+      - name: Dependencias do sistema
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential libssl-dev libcurl4-openssl-dev libxml2-dev \
+            libfontconfig1-dev libharfbuzz-dev libfribidi-dev libfreetype6-dev libpng-dev libtiff5-dev libjpeg-dev
+
+      - name: Cache dos pacotes R
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.R_LIBS_USER }}
+          key: r-pnadc-${{ runner.os }}-v1
+
+      - name: Instalar pacotes R
+        env:
+          GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}   # sem isso o remotes usa uma chave embutida invalida (erro 401)
+        run: |
+          Rscript -e "install.packages(c('tidyverse','haven','zoo','magrittr','remotes'))"
+          Rscript -e "remotes::install_github('datazoompuc/datazoom.social', upgrade = 'never')"
+          Rscript -e "pk <- c('tidyverse','haven','zoo','magrittr','datazoom.social'); falta <- pk[!sapply(pk, requireNamespace, quietly = TRUE)]; if (length(falta)) stop('Pacote(s) nao instalado(s): ', paste(falta, collapse = ', '))"
+
+      - name: Baixar e processar o ano ${{ matrix.ano }}
+        env:
+          PNADC_ANO: ${{ matrix.ano }}
+          PNADC_TRIS: ${{ matrix.tris }}
+          PNADC_SOURCE: ${{ runner.temp }}/pnadc_raw
+          PNADC_OUT: ${{ runner.temp }}/pnadc_out
+        run: |
+          mkdir -p "$PNADC_SOURCE" "$PNADC_OUT"
+          Rscript data-raw/ibge_pnadc.R
+
+      - name: Guardar o resultado do ano
+        uses: actions/upload-artifact@v4
+        with:
+          name: pnadc-${{ matrix.ano }}
+          path: ${{ runner.temp }}/pnadc_out
+          if-no-files-found: error
+          retention-days: 7
+
+  junta:
+    name: Juntar os anos
+    needs: processa
+    if: ${{ needs.processa.result == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true   # pacotes ja compilados (segundos, em vez de 15 min compilando)
+
+      - name: Dependencias do sistema
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential libssl-dev libcurl4-openssl-dev libxml2-dev
+
+      - name: Instalar pacotes R
+        run: |
+          Rscript -e "install.packages(c('dplyr','purrr','readr'))"
+          Rscript -e "pk <- c('dplyr','purrr','readr'); falta <- pk[!sapply(pk, requireNamespace, quietly = TRUE)]; if (length(falta)) stop('Pacote(s) nao instalado(s): ', paste(falta, collapse = ', '))"
+
+      - name: Baixar os resultados de cada ano
+        uses: actions/download-artifact@v4
+        with:
+          pattern: pnadc-*
+          path: resultados
+
+      - name: Juntar e gravar as bases
+        env:
+          PNADC_PARCIAL: ${{ inputs.anos != '' }}
+        run: Rscript scripts/pnadc_combina.R resultados data
+
+      - name: Baixar a assinatura do FTP
+        uses: actions/download-artifact@v4
+        with:
+          name: fonte-pnadc
+          path: fonte_nova
+
+      - name: Gravar a assinatura em data/
+        run: cp fonte_nova/ibge_pnadc_fonte.csv data/ibge_pnadc_fonte.csv
+
+      - name: Guardar as bases finais (para conferir)
+        uses: actions/upload-artifact@v4
+        with:
+          name: pnadc-bases-finais
+          path: |
+            data/ibge_pnadc_taxas.rds
+            data/ibge_pnadc_atividades.rds
+            data/ibge_pnadc_ocupacoes.rds
+            data/ibge_pnadc_taxas_dic.csv
+            data/ibge_pnadc_taxas_base.rds
+            data/ibge_pnadc_atividades_base.rds
+            data/ibge_pnadc_ocupacoes_base.rds
+            data/ibge_pnadc_fonte.csv
+          retention-days: 14
+
+      - name: Abrir PR com as bases novas
+        if: ${{ (inputs.abrir_pr || github.event_name == 'schedule') && inputs.anos == '' }}
+        continue-on-error: true   # se o repositorio nao permitir PRs do Actions, as bases ficam no artefato
+        uses: peter-evans/create-pull-request@v7
+        with:
+          branch: pnadc/atualizacao-automatica
+          commit-message: "atualiza as bases da PNADC (automatico)"
+          title: "Atualização automática das bases da PNADC"
+          body: |
+            Bases da PNADC regeradas pelo workflow "Atualiza PNADC" (todos os trimestres, com o deflator atual do IBGE).
+
+            Arquivos: `ibge_pnadc_taxas.rds`, `ibge_pnadc_atividades.rds`, `ibge_pnadc_ocupacoes.rds` e o dicionário de taxas.
+          add-paths: |
+            data/ibge_pnadc_taxas.rds
+            data/ibge_pnadc_atividades.rds
+            data/ibge_pnadc_ocupacoes.rds
+            data/ibge_pnadc_taxas_dic.csv
+            data/ibge_pnadc_taxas_base.rds
+            data/ibge_pnadc_atividades_base.rds
+            data/ibge_pnadc_ocupacoes_base.rds
+            data/ibge_pnadc_fonte.csv

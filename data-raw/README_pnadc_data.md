@@ -1,54 +1,103 @@
-# Dados da PNADC (`data/`)
+# PNAD Contínua — bases de mercado de trabalho
 
-O script `data-raw/ibge_pnadc.R` gera os datasets de mercado de trabalho da PNAD Contínua trimestral (IBGE), a partir dos microdados, num formato agregado: uma linha por trimestre × recorte geográfico × categoria.
-Fonte: PNAD Contínua Trimestral / IBGE, via `datazoom.social::load_pnadc(raw_data = FALSE, panel = "none")`. Séries de 2012 em diante (hoje até 2026-2). Todos os indicadores usam o peso amostral (`V1028`).
+## 1. Fonte
 
-## Como atualizar
+Microdados trimestrais da PNAD Contínua (IBGE), lidos com `datazoom.social::load_pnadc()`.
+Cobertura: 2012-T1 até o último trimestre publicado, Brasil, regiões, Amazônia Legal e UFs.
+Os valores monetários são **reais** (deflator do IBGE); contagens são pessoas expandidas pelo peso (`V1028`).
 
-Na raiz do repositório, rodar `data-raw/ibge_pnadc.R`. Antes, ajustar `source_path` (hoje `F:/PNADC/load_pnadc DZ`, uma pasta local de Windows) para uma pasta com bastante espaço livre.
+Um único script, `data-raw/ibge_pnadc.R`, gera as 3 bases (taxas, atividades e ocupações). Não há base combinada.
 
-**Rebaixar todos os trimestres a cada atualização.** O IBGE revisa os deflatores retroativamente a cada divulgação; por isso não se reaproveitam arquivos de execuções anteriores, do contrário a série de rendimento real fica inconsistente.
+## 2. Como atualizar
 
-Escala do processo (medido em nov/2026, para um único trimestre, 2026-2): download de 222 MB (zip), arquivo salvo de 1,3 GB e cerca de 145 s no total. Para os 58 trimestres de 2012 a 2026-2, isso dá algo da ordem de dezenas de GB de arquivos intermediários e várias horas de processamento (estimativa por extrapolação; o processo completo não foi cronometrado).
+**Pelo GitHub (recomendado):** o workflow *Atualiza PNADC* (aba *Actions*) roda todos os dias entre os dias 10 e 28 dos
+meses de divulgação (fev, abr, mai, ago e nov), às 12:00 UTC, e também pode ser disparado à mão (*Run workflow*). O
+arquivo de microdados nem sempre aparece no FTP no dia da divulgação: em 2026, o do 1º trimestre foi postado em 24/04 e
+o do 2º em 14/08. Ele tem 4 etapas:
 
-O script possui uma checagem integrada no começo: ele compara o último ano e trimestre de `data/ibge_pnadc_atividades_ocupacoes.rds` com o último trimestre de microdados publicado no FTP do IBGE (consulta só o primeiro byte do zip, sem baixar nada). Se não há trimestre novo, encerra com status 0 antes de baixar a série. Para rodar mesmo assim (por exemplo, numa revisão de deflator), mudar `forcar_atualizacao` para `TRUE` no topo do bloco.
+1. **Checa** se o IBGE mudou algo (`scripts/pnadc_checa.R`): lê só a lista de arquivos do FTP (nome, data e tamanho) e
+   compara com a assinatura salva em `data/ibge_pnadc_fonte.csv`. **Se for igual, o workflow para aqui**, sem baixar nada.
+   O download pesado só roda se houver trimestre novo ou arquivo republicado. A opção `forcar` ignora a comparação.
+   Na rodada agendada, se o PR automático anterior (`pnadc/atualizacao-automatica`) ainda estiver aberto, o workflow
+   para antes da checagem: a assinatura só muda quando esse PR entra na `main`.
+2. **Lista** os trimestres que existem no FTP (`scripts/pnadc_matriz.R`).
+3. **Processa um ano por job** (em paralelo): baixa e calcula as 3 bases daquele ano (`data-raw/ibge_pnadc.R`).
+4. **Junta** os anos (`scripts/pnadc_combina.R`), confere e grava as bases, e abre um PR (se *abrir_pr* estiver marcado, ou
+   na execução agendada). O campo `anos` serve só para teste: com ele, a serie fica parcial e o PR nao e aberto.
 
-A verificação também roda automaticamente no GitHub Actions (`.github/workflows/check-pnadc-updates.yml`), todos os dias entre os dias 10 e 28 dos meses de divulgação (fev, abr, mai, ago e nov), às 12:00 UTC. O arquivo de microdados nem sempre aparece no FTP no dia da divulgação dos resultados: em 2026, o do 1º trimestre foi postado em 24/04 e o do 2º em 14/08. O workflow chama `scripts/check_pnadc_updates.R` e avisa no Slack quando algum dataset está desatualizado; ele **não** atualiza a base (ver Pendências).
+**À mão:**
 
-## Arquivos gerados
+```r
+setwd("caminho/para/datazoom_viz")
+Sys.setenv(PNADC_SOURCE = "pasta/para/os/rds/brutos")   # onde os trimestres baixados ficam
+source("data-raw/ibge_pnadc.R")
+```
 
-Os dois datasets estão em formato largo por indicador: uma coluna por indicador e uma linha por trimestre × `group` × `composicao_demografica` (e `setor`/`id`, no segundo).
+- **Baixe sempre todos os trimestres.** O IBGE revisa o deflator retroativamente a cada divulgação; reaproveitar
+  arquivos de uma rodada anterior deixa a série inconsistente.
+- A checagem de atualização compara a lista de arquivos do FTP, e não os microdados: o endereço dos arquivos nao
+  muda, mas a data/tamanho mostrados no índice mudam quando o IBGE republica um trimestre.
+- Anos: de 2012 até o ano atual; só entram os trimestres que existem no FTP.
+- **Robustez do download:** o script confere que roda da raiz do repositório e que o `datazoom.social` tem `load_pnadc()`;
+  repete cada download até 4 vezes, com pausa crescente; e confere cada trimestre baixado (apaga o arquivo se vier
+  vazio ou do trimestre errado). A leitura do FTP usa `httr2`, também com repetição.
+- O script **para sem gravar** (`stop()`) se houver chave duplicada, território sem nome, rótulo PT vazio, número
+  de UFs diferente de 27, série que não comece em 2012-T1 ou tenha trimestre faltando, ou se a base nova perderia
+  trimestres que a salva já tinha.
+- Tempo: horas, por causa do download (vários GB). No Actions, cada ano roda em um job separado.
+- Pacotes: `datazoom.social` do GitHub (`remotes::install_github("datazoompuc/datazoom.social")`) e `httr2`.
 
-- `ibge_pnadc_trabalho.rds`: mercado de trabalho por recorte demográfico. `composicao_demografica` é `Todos`, sexo, faixa etária ou faixa de escolaridade. Dicionário: `ibge_pnadc_trabalho_dic.csv`.
-- `ibge_pnadc_atividades_ocupacoes.rds`: o mesmo conjunto de indicadores por atividade e ocupação. A coluna `id` diz o tipo da categoria: `All` (total), `CNAE` (atividade, 2 dígitos) ou `COD` (ocupação, 2 dígitos); `composicao_demografica` traz a categoria. `setor` filtra o universo: `todos`, `formal`, `informal`, `publico` ou `privado`.
+## 3. Arquivos gerados
+
+| Arquivo | O que é |
+|---|---|
+| `data/ibge_pnadc_taxas_base.rds` | taxas e proporções por território × recorte demográfico × trimestre |
+| `data/ibge_pnadc_atividades_base.rds` | mesmos indicadores por atividade (CNAE) × setor |
+| `data/ibge_pnadc_ocupacoes_base.rds` | mesmos indicadores por ocupação (COD) × setor |
+| `data/ibge_pnadc_fonte.csv` | assinatura do FTP do IBGE na última atualização (usada só pela checagem) |
+
+**Chave** — taxas: `nivel × cod_territorio × recorte × categoria_pt × ano × trimestre`.
+Atividades e ocupações: a mesma chave + `setor`.
 
 | Coluna | O que é |
 |---|---|
-| `Ano`, `Trimestre`, `time` | Ano, trimestre (1 a 4) e a data do primeiro mês do trimestre (`3 × Trimestre − 2`). |
-| `group` | Recorte geográfico: `Brasil`, as 5 regiões, `Amazônia Legal`, `Fora da Amazônia Legal` e as 27 UFs (35 valores). |
-| `composicao_demografica` | Categoria do recorte (ver acima). |
-| `id`, `setor` | Só em `atividades_ocupacoes`: tipo de categoria e universo. |
-| `pia`, `ocupado`, `desocupado`, `forca_trab`, `pea`, `fora_forca_trab`, `idade_de_trabalhar`, `desempregado`, `desalentado`, `nem_nem` | Totais populacionais (soma dos pesos). |
-| `formal`, `informal`, `empregado_sc`, `empregado_cc`, `conta_propria`, `conta_propria_contrib`, `conta_propria_nao_contrib`, `empregador`, `militar_estatutario`, `home_office` | Totais de ocupados por tipo de inserção. |
-| `rendimento_habitual_real` | Soma ponderada do rendimento habitual real (deflacionado). |
-| `taxa_participacao`, `taxa_ocupacao`, `taxa_desemprego`, `taxa_informalidade`, `taxa_desalento`, `taxa_nem_nem` | Taxas: PEA/PIA, ocupados/PIA, desempregados/força de trabalho, informais/ocupados, desalentados/PIA e nem-nem/PIA. |
-| `prop_empregado_sc`, `prop_empregado_cc`, `prop_conta_propria`, `prop_conta_propria_contrib`, `prop_conta_propria_nao_contrib`, `prop_empregador`, `prop_militar_estatutario`, `prop_home_office` | Participação de cada tipo de inserção nos ocupados. |
-| `rendimento_medio`, `massa_salarial` | Rendimento real médio (por ocupado) e rendimento real total. |
+| `nivel` | `brasil`, `regiao`, `amazonia_legal` (Amazônia Legal / Fora dela) ou `uf` |
+| `cod_territorio` | `BR`, nome da região em minúsculas (`norte`, `centro_oeste`...), `amazonia_legal`, `fora_amazonia_legal` ou a sigla da UF |
+| `territorio_pt`, `territorio_en` | nome do território |
+| `cod_uf` | código IBGE da UF (2 dígitos, texto); vazio nos demais níveis |
+| `amazonia_legal` | `TRUE`/`FALSE` para UFs; vazio nos demais níveis |
+| `recorte` | tipo da categoria: `todos`, `sexo`, `faixa_idade`, `faixa_educ` (taxas); `atividade_cnae` (atividades); `ocupacao_cod` (ocupações) |
+| `categoria_pt`, `categoria_en` | a categoria (ex.: "Mulher"/"Female", "Comércio"/"Trade") |
+| `setor`, `setor_pt`, `setor_en` | só em atividades e ocupações: `todos`, `formal`, `informal`, `publico`, `privado` |
+| `ano`, `trimestre` | período |
+| 37 indicadores | contagens (`pia`, `ocupado`, `desocupado`, `formal`, `informal`...), `taxa_*`, `prop_*`, `rendimento_habitual_real`, `rendimento_medio`, `massa_salarial` |
 
-`ibge_pnadc_trabalho.rds` tem ainda a coluna `prop_informal`, cópia de `taxa_informalidade`.
+Os indicadores ficam em **colunas** (como no PIB), e não em linhas: em linhas, só as atividades teriam ~10 milhões de linhas.
 
-## Sobre os dados
+### Bases antigas (convivem por enquanto)
 
-- **Rendimento real.** Vem do deflator do IBGE, revisado a cada divulgação (ver "Como atualizar").
-- **Valores ausentes.** As linhas com categoria ausente (por exemplo, sexo ou atividade não informados) são descartadas antes de agregar.
-- **Sobreposição dos arquivos antigos.** Os arquivos `ibge_pnadc_cnae.rds` e `ibge_pnadc_cod.rds` são subconjuntos exatos de `ibge_pnadc_atividades_ocupacoes.rds` (`id` igual a `CNAE` ou `COD`), por isso podem ser removidos.
+`ibge_pnadc_taxas.rds`, `ibge_pnadc_atividades.rds`, `ibge_pnadc_ocupacoes.rds` (largas, com `group` e
+`composicao_demografica`) e `ibge_pnadc_taxas_dic.csv` continuam sendo gravadas porque os apps Shiny atuais
+(`ts_ibge_pnadc_trabalho` e os de atividades/ocupações) ainda as leem. Quando esses apps migrarem para o JavaScript,
+as bases antigas e o dicionário podem ser removidos. A base combinada `ibge_pnadc_atividades_ocupacoes.rds` não é mais
+gerada (os 4 apps antigos que a leem continuam com a cópia que está em `data/`).
 
-## Pendências
+## 4. Sobre os dados
 
-- **Limpeza.** Apagar `ibge_pnadc_cnae.rds`, `ibge_pnadc_cod.rds`, os apps `ts_ibge_pnadc_cnae`, `ts_ibge_pnadc_cod` (e as versões em inglês), os dicionários `cod` e o script legado `data-raw/ibge_pnadc_ranking.R`, e atualizar `app_manifest.csv` e `dataset_registry.csv`. Antes, confirmar que o app unificado `ts_ibge_pnadc_atividades_ocupacoes` oferece CNAE e COD em português e inglês, e se há links externos para os apps antigos.
-- **Base longa única.** Definir se `trabalho` e `atividades_ocupacoes` viram uma base longa só, com a coluna `id` cobrindo também sexo, faixa etária e escolaridade (isso afeta o app `ts_ibge_pnadc_trabalho`).
-- **Atualização automática.** O workflow só checa e avisa. Para salvar a base no GitHub, como no COMEX, o processamento precisa rodar fora da pasta local `F:/`, trimestre a trimestre (baixa, agrega, apaga), porque o disco do runner (~14 GB) não comporta os arquivos intermediários e o job tem limite de 6 horas. Falta medir se o tempo cabe e o uso de memória.
-- **Pacote `datazoom.social`.** O script lista `*.rds` na pasta de download, mas a versão atual de `load_pnadc` salva `.csv`. Confirmar com qual versão o script foi rodado e ajustar.
-- **Caminho de saída.** A seção 2 grava `ts_ibge_pnadc_trabalho/ibge_pnadc_trabalho.rds`, mas o cabeçalho do script e este README dizem `data/ibge_pnadc_trabalho.rds`. Confirmar qual é o correto.
-- **Tamanho no Git.** `ibge_pnadc_atividades_ocupacoes.rds` tem 67 MB (o limite do GitHub é 100 MB por arquivo) e cada atualização automática guardaria uma nova cópia no histórico.
-- **RAIS.** Fica em script e README próprios (ver pendências da RAIS); não faz parte deste.
+- Cada recorte (`sexo`, `faixa_idade`, `faixa_educ`) é uma tabela própria: **não some categorias de recortes diferentes**.
+  A linha `todos` é o total do território.
+- Em atividades e ocupações, a linha `todos` (total) aparece nas duas bases, e cada setor (`formal`, `informal`,
+  `publico`, `privado`) é um filtro da população: `todos` ≠ soma dos demais quando há sobreposição de definições.
+- Faixas de escolaridade têm intervalos que se sobrepõem (`8 a 11` e `9 a 14 anos de estudo`), como vêm do código
+  de classificação; confira antes de usar.
+- `pea` é igual a `forca_trab` e `desempregado` é igual a `desocupado` (colunas repetidas, mantidas por compatibilidade).
+- `home_office` é zero antes de a pergunta existir na PNADC.
+- O último trimestre publicado pode ser parcial em termos de revisão: a cada divulgação, todo o histórico é recalculado.
+
+## 5. Pendências
+
+- Confirmar com o Antonio a convivência das bases antigas e novas até a migração dos apps.
+- Migrar o app `ts_ibge_pnadc_trabalho` para o JavaScript lendo `ibge_pnadc_taxas_base.rds` (export em `web/_export/`).
+- A checagem semanal antiga (`check_pnadc_updates.R`, com aviso no Slack) continua separada; decidir se o workflow novo a substitui.
+- Pedir que o repositório permita ao Actions criar PRs ("Allow GitHub Actions to create and approve pull requests").
+- Remover o gatilho temporário de `push` do workflow antes do merge.

@@ -12,9 +12,9 @@ files$ui_script <- "../scripts/ts_ibge_pnadc_trabalho/ui.R"
 files$server_script <- "../scripts/ts_ibge_pnadc_trabalho/server.R"
 files$param_script <- "../scripts/ts_ibge_pnadc_trabalho/db_params.R"
 files$CSS_script <- "../global/dza_lumen.css"
-files$param_file_pt <- "../data/ibge_pnadc_trabalho_dic.csv"
-files$param_file_en <- "../data/ibge_pnadc_trabalho_dic_en.csv"
-files$db_file <- "../data/ibge_pnadc_trabalho.rds"
+files$param_file_pt <- "../data/ibge_pnadc_taxas_dic.csv"
+files$param_file_en <- "../data/ibge_pnadc_taxas_dic_en.csv"
+files$db_file <- "../data/ibge_pnadc_taxas.rds"
 files$categories_file <- "../data/pnadc_categories.csv"
 
 # Carrega scripts
