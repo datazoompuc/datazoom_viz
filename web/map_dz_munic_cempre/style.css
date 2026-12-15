@@ -658,6 +658,18 @@ html, body {
   width: 100%;
 }
 
+/* Alternador de dois botões (valores nominais / reais). */
+.view-toggle-2 {
+  grid-template-columns: repeat(2, 1fr);
+}
+
+/* O grupo de preços some quando o dictionary.json não traz o INPC (export
+   antigo). O `hidden` sozinho perderia para qualquer `display` definido
+   depois numa classe. */
+#precos-group[hidden] {
+  display: none;
+}
+
 .view-btn {
   border: none;
   border-radius: 6px;

@@ -24,11 +24,21 @@
       label_measurement_unit: "Unidade de medida: <b>",
       label_medida: "Como medir",
       medida_abs: "Total",
-      medida_pc: "Por habitante",
+      medida_hab: "Por 100 mil hab.",
+      medida_hab_monetaria: "Por habitante",
       medida_pib: "% do PIB",
       medida_hint_pib: "Só para salários: é a única variável em R$, e as outras não têm sentido divididas pelo PIB.",
-      unidade_pc: (u) => `${u} por habitante`,
+      unidade_hab: (u) => `${u} por 100 mil habitantes`,
+      unidade_hab_monetaria: (u) => `${u} por habitante`,
       unidade_pib: "% do PIB municipal",
+      unidade_real: (u, ano) => `${u} de ${ano}`,
+      label_precos: "Valores",
+      precos_nominal: "Nominais",
+      precos_real: "Reais",
+      precos_hint_nominal: "Em R$ de cada ano, sem descontar a inflação.",
+      precos_hint_real: (indice, ano) => `Corrigidos pelo ${indice} (média do ano), em R$ de ${ano}.`,
+      precos_hint_contagem: "Contagens não mudam com a inflação: isto vale só para salários.",
+      precos_hint_pib: "Em % do PIB, nominal e real dão o mesmo número: salário e PIB são do mesmo ano, e a inflação se cancela na divisão.",
       label_no_data: "Sem dado",
       label_compare_state: "Estado",
       btn_compare: "Comparar anos",
@@ -53,11 +63,21 @@
       label_measurement_unit: "Measurement unit: <b>",
       label_medida: "How to measure",
       medida_abs: "Total",
-      medida_pc: "Per inhabitant",
+      medida_hab: "Per 100k pop.",
+      medida_hab_monetaria: "Per inhabitant",
       medida_pib: "% of GDP",
       medida_hint_pib: "Wages only: it is the only variable in R$, and the others make no sense divided by GDP.",
-      unidade_pc: (u) => `${u} per inhabitant`,
+      unidade_hab: (u) => `${u} per 100,000 inhabitants`,
+      unidade_hab_monetaria: (u) => `${u} per inhabitant`,
       unidade_pib: "% of municipal GDP",
+      unidade_real: (u, ano) => `${ano} ${u}`,
+      label_precos: "Values",
+      precos_nominal: "Nominal",
+      precos_real: "Real",
+      precos_hint_nominal: "In R$ of each year, not adjusted for inflation.",
+      precos_hint_real: (indice, ano) => `Adjusted by the ${indice} (annual average), in ${ano} R$.`,
+      precos_hint_contagem: "Counts don't change with inflation: this applies to wages only.",
+      precos_hint_pib: "As % of GDP, nominal and real give the same number: wages and GDP are from the same year, so inflation cancels out.",
       label_no_data: "No data",
       label_compare_state: "State",
       btn_compare: "Compare years",
@@ -152,7 +172,8 @@
   const state = {
     lang: "pt",
     x: null,
-    medida: "abs", // "abs" | "pc" (por habitante) | "pib" (% do PIB municipal)
+    medida: "abs", // "abs" | "hab" (pela populacao: por 100 mil nas contagens, por habitante nos salarios) | "pib" (% do PIB municipal)
+    precos: "real", // "nominal" | "real" — o padrão de verdade é PRECOS_PADRAO, aplicado em initState()
     year: null,
     playing: false,
     playTimer: null,
@@ -173,7 +194,7 @@
   // transition on .muni-path actually animate — a fresh element every frame
   // has no "previous" fill to transition from.
   const layersByCodIbge = new Map();
-  const breaksCache = {}; // var -> { breaks, colors }, since the domain (and so the bins) only depends on the variable, not the year
+  const breaksCache = {}; // chaveEscala() -> { breaks, colors }, since the domain (and so the bins) depends on variable, measure and prices, not on the year
   let sparkSeries = [];
   let sparkXFor = null;
   let sparkYFor = null;
@@ -262,20 +283,86 @@
   // Todo consumidor de valor passa por valorDe(), pelo mesmo motivo que o app
   // de COMEX projeta a medida na origem: normalizar num lugar so, em vez de
   // ensinar cada funcao de render sobre a troca.
-  const MEDIDAS = ["abs", "pc", "pib"];
+  const MEDIDAS = ["abs", "hab", "pib"];
 
-  // % do PIB divide R$ por R$. As outras tres variaveis do CEMPRE sao
-  // contagens (estabelecimentos, pessoas), e contagem dividida por PIB nao e
-  // indicador de nada. Por habitante vale para as quatro.
-  function medidaVale(varName, medida) {
-    if (medida !== "pib") return true;
+  // A medida "hab" divide pela populacao, mas a escala depende da variavel
+  // (Issue #271):
+  //   - contagens (empresas, ocupados, assalariados): por 100 mil habitantes.
+  //     Divididas por pessoa dariam numeros com muitas casas decimais, ruins
+  //     de ler no mapa e na legenda.
+  //   - salarios: por habitante. R$ por pessoa e a unidade de sempre para
+  //     valor (como o PIB per capita); por 100 mil habitantes daria bilhoes
+  //     de R$, um numero que ninguem sabe interpretar.
+  const HABITANTES_CONTAGEM = 100000;
+
+  function porHabitantes(varName) {
+    return ehMonetaria(varName) ? 1 : HABITANTES_CONTAGEM;
+  }
+
+  // ?medida=pc era o "por habitante" de antes da troca. Link salvo com ele
+  // cai na medida nova, em vez de voltar calado para o total.
+  const MEDIDA_ANTIGA = { pc: "hab" };
+
+  // A unica variavel em R$. E por isso a unica que aceita % do PIB e a unica
+  // que tem valor real: as outras tres sao contagens (estabelecimentos,
+  // pessoas).
+  function ehMonetaria(varName) {
     return varName === "cempre_salarios_remuneracoes";
   }
 
+  // % do PIB divide R$ por R$, e contagem dividida por PIB nao e indicador de
+  // nada. A medida pela populacao vale para as quatro.
+  function medidaVale(varName, medida) {
+    if (medida !== "pib") return true;
+    return ehMonetaria(varName);
+  }
+
   function denominadorDe(row, medida) {
-    if (medida === "pc") return row.populacao;
+    if (medida === "hab") return row.populacao;
     if (medida === "pib") return row.pib;
     return 1;
+  }
+
+  // ---- Valores nominais e reais ----
+  //
+  // O dictionary.json traz, em `precos`, um FATOR por ano (media anual do
+  // INPC no ano-base / media no ano), e nao os salarios ja deflacionados:
+  // mesmo motivo dos denominadores. Valor real = nominal x fator.
+  //
+  // Real so vale para a variavel em R$, e nao em % do PIB: ali salario e PIB
+  // estao em R$ do mesmo ano, a inflacao se cancela na divisao, e deflacionar
+  // so o numerador daria um numero errado.
+  const PRECOS = ["nominal", "real"];
+
+  // Real e o padrao porque o mapa compara anos (slider, play, Comparar anos),
+  // e em nominal boa parte da subida de um ano para o outro e so inflacao.
+  const PRECOS_PADRAO = "real";
+
+  // Um dictionary.json exportado antes do INPC nao tem `precos`. Ai o app
+  // fica so em nominal e esconde o alternador (ver aplicarPrecos), em vez de
+  // quebrar.
+  function temPrecos() {
+    return Boolean(dictionary && dictionary.precos && dictionary.precos.fator);
+  }
+
+  function precosValem(varName, medida) {
+    return temPrecos() && ehMonetaria(varName) && medida !== "pib";
+  }
+
+  // O que vale de fato agora: "real" so quando o alternador esta em real E a
+  // variavel/medida corrente aceita. Serve ao calculo, ao rotulo e a chave da
+  // escala de cores, para os tres nunca discordarem.
+  function precosEfetivos(varName) {
+    return state.precos === "real" && precosValem(varName, state.medida) ? "real" : "nominal";
+  }
+
+  // 1 em nominal; o fator do ano em real; null se faltar o fator daquele ano.
+  // O export para antes de gravar um ano sem fator, mas se acontecer o mapa
+  // mostra "sem dado", e nao um numero nominal com rotulo de real.
+  function fatorDe(ano, varName) {
+    if (precosEfetivos(varName) === "nominal") return 1;
+    const f = dictionary.precos.fator[String(ano)];
+    return typeof f === "number" ? f : null;
   }
 
   // Devolve null quando nao da para calcular, inclusive quando o denominador
@@ -286,17 +373,34 @@
     if (!row) return null;
     const v = row[varName];
     if (v === null || v === undefined || Number.isNaN(v)) return null;
-    if (state.medida === "abs") return v;
+    // Em % do PIB o fator e sempre 1 (ver precosEfetivos), entao numerador e
+    // denominador ficam os dois em R$ correntes.
+    const f = fatorDe(row.ano, varName);
+    if (f === null) return null;
+    if (state.medida === "abs") return v * f;
     const d = denominadorDe(row, state.medida);
     if (!d) return null;
-    return state.medida === "pib" ? (v / d) * 100 : v / d;
+    return state.medida === "pib" ? (v / d) * 100 : ((v * f) / d) * porHabitantes(varName);
   }
 
-  // Unidade do eixo e do tooltip, que muda com a medida.
+  // Unidade do eixo e do tooltip, que muda com a medida e com os precos:
+  // "R$", "R$ de 2025", "R$ de 2025 por habitante",
+  // "Pessoas por 100 mil habitantes", "% do PIB".
   function unidadeDe(varMeta, t) {
-    if (state.medida === "pc") return t.unidade_pc(varMeta.unidade);
     if (state.medida === "pib") return t.unidade_pib;
-    return varMeta.unidade;
+    const base = precosEfetivos(varMeta.var) === "real"
+      ? t.unidade_real(varMeta.unidade, dictionary.precos.ano_base)
+      : varMeta.unidade;
+    if (state.medida !== "hab") return base;
+    return ehMonetaria(varMeta.var) ? t.unidade_hab_monetaria(base) : t.unidade_hab(base);
+  }
+
+  // Chave da escala de cores: uma por variavel, medida e precos. Nominal e
+  // real tem escalas proprias porque os mesmos salarios, em R$ de 2025, ficam
+  // bem acima do nominal dos primeiros anos; com a escala de um aplicada ao
+  // outro, o mapa sairia todo numa ponta.
+  function chaveEscala(varName) {
+    return `${varName}|${state.medida}|${precosEfetivos(varName)}`;
   }
 
 
@@ -304,25 +408,34 @@
   // against values across ALL years, so bins stay stable while scrubbing the
   // year slider.
   //
-  // Uma entrada por variavel E medida ("var|medida"): por habitante e % do PIB
-  // tem ordens de grandeza completamente diferentes do total, entao reusar as
-  // faixas do absoluto jogaria o mapa inteiro na primeira cor.
+  // Uma entrada por chaveEscala() ("var|medida|precos"): a medida pela
+  // populacao e % do PIB tem ordens de grandeza completamente diferentes do
+  // total, entao reusar as faixas do absoluto jogaria o mapa inteiro na
+  // primeira cor. O mesmo vale, em menor grau, para nominal e real.
   function computeFullDomains(rows, vars) {
     const domains = {};
     const medidaOriginal = state.medida;
+    const precosOriginal = state.precos;
     for (const v of vars) {
       for (const m of MEDIDAS) {
         if (!medidaVale(v, m)) continue;
-        state.medida = m;
-        const vals = [];
-        for (const row of rows) {
-          const val = valorDe(row, v);
-          if (val !== null && !Number.isNaN(val)) vals.push(val);
+        for (const p of PRECOS) {
+          state.medida = m;
+          state.precos = p;
+          const chave = chaveEscala(v);
+          // Onde real nao vale, nominal e real dao a mesma chave: calcula uma vez.
+          if (domains[chave]) continue;
+          const vals = [];
+          for (const row of rows) {
+            const val = valorDe(row, v);
+            if (val !== null && !Number.isNaN(val)) vals.push(val);
+          }
+          domains[chave] = vals;
         }
-        domains[`${v}|${m}`] = vals;
       }
     }
     state.medida = medidaOriginal;
+    state.precos = precosOriginal;
     return domains;
   }
 
@@ -339,8 +452,14 @@
 
     // A medida vem da URL, mas cai para "abs" se nao valer para a variavel
     // escolhida: ?x=cempre_n_ocupados&medida=pib nao existe.
-    const qMedida = params.get("medida");
+    const qMedida = MEDIDA_ANTIGA[params.get("medida")] || params.get("medida");
     state.medida = MEDIDAS.includes(qMedida) && medidaVale(state.x, qMedida) ? qMedida : "abs";
+
+    // Os precos ficam como pedidos mesmo numa variavel que nao os aceita: quem
+    // abre em ?x=cempre_n_ocupados&precos=nominal e troca para salarios
+    // encontra o nominal que pediu. precosEfetivos() decide o que vale.
+    const qPrecos = params.get("precos");
+    state.precos = PRECOS.includes(qPrecos) ? qPrecos : PRECOS_PADRAO;
     const qYear = qFilter ? parseInt(qFilter, 10) : NaN;
     state.year = Number.isFinite(qYear) && qYear >= dictionary.year_inicio && qYear <= dictionary.year_final
       ? qYear
@@ -352,6 +471,7 @@
     params.set("lang", state.lang);
     params.set("x", state.x);
     params.set("medida", state.medida);
+    params.set("precos", state.precos);
     params.set("filter", state.year);
     history.replaceState(null, "", `?${params.toString()}`);
   }
@@ -433,6 +553,36 @@
     }
     const hint = document.getElementById("medida-hint");
     if (hint) hint.textContent = medidaVale(state.x, "pib") ? "" : t.medida_hint_pib;
+    // A medida decide se nominal/real vale (em % do PIB nao vale), entao os
+    // dois alternadores se atualizam juntos.
+    aplicarPrecos();
+  }
+
+  // Mesmo tratamento do alternador de medida: desabilitado, nao escondido, e
+  // a razao escrita embaixo. A excecao e o dictionary.json sem `precos`
+  // (export antigo), em que o grupo some: ali nao ha razao para explicar a
+  // quem le, so um arquivo desatualizado.
+  function aplicarPrecos() {
+    const grupo = document.getElementById("precos-group");
+    if (!grupo) return;
+    grupo.hidden = !temPrecos();
+    if (!temPrecos()) return;
+
+    const t = I18N[state.lang];
+    const vale = precosValem(state.x, state.medida);
+    for (const p of PRECOS) {
+      const btn = document.getElementById(`precos-${p}`);
+      if (!btn) continue;
+      btn.disabled = !vale;
+      btn.classList.toggle("active", state.precos === p);
+    }
+
+    let hint;
+    if (!ehMonetaria(state.x)) hint = t.precos_hint_contagem;
+    else if (state.medida === "pib") hint = t.precos_hint_pib;
+    else if (state.precos === "real") hint = t.precos_hint_real(dictionary.precos.indice, dictionary.precos.ano_base);
+    else hint = t.precos_hint_nominal;
+    document.getElementById("precos-hint").textContent = hint;
   }
 
   function initControls() {
@@ -452,6 +602,15 @@
       if (!btn || btn.disabled) return;
       state.medida = btn.dataset.medida;
       aplicarMedida();
+      updateUrl();
+      render();
+    });
+
+    document.getElementById("precos-toggle").addEventListener("click", (e) => {
+      const btn = e.target.closest("button[data-precos]");
+      if (!btn || btn.disabled) return;
+      state.precos = btn.dataset.precos;
+      aplicarPrecos();
       updateUrl();
       render();
     });
@@ -1265,8 +1424,14 @@
     document.getElementById("label_x_name").textContent = t.label_x_name;
     document.getElementById("label_medida").textContent = t.label_medida;
     document.getElementById("medida-abs").textContent = t.medida_abs;
-    document.getElementById("medida-pc").textContent = t.medida_pc;
+    // O botao do meio diz por quantos habitantes divide, e isso muda com a
+    // variavel (ver porHabitantes). render() roda a cada troca de variavel.
+    document.getElementById("medida-hab").textContent =
+      ehMonetaria(state.x) ? t.medida_hab_monetaria : t.medida_hab;
     document.getElementById("medida-pib").textContent = t.medida_pib;
+    document.getElementById("label_precos").textContent = t.label_precos;
+    document.getElementById("precos-nominal").textContent = t.precos_nominal;
+    document.getElementById("precos-real").textContent = t.precos_real;
     aplicarMedida();
     document.getElementById("label_year").textContent = t.label_year;
     document.getElementById("plot-title").textContent = t.label_title;
@@ -1414,7 +1579,7 @@
   // Valia so para as derivadas ate nov/2026, quando o mapa virou uma aba do
   // site e essa vista passou a ser a primeira coisa que alguem ve.
   function getBreaksAndColors(varName) {
-    const chave = `${varName}|${state.medida}`;
+    const chave = chaveEscala(varName);
     if (!breaksCache[chave]) {
       const dom = fullDomainByVar[chave] || [];
       let breaks;
@@ -1481,11 +1646,14 @@
           has = true;
         }
       }
+      // O fator de precos e um so para o ano inteiro, entao multiplica a
+      // soma, em vez de cada municipio. Em % do PIB ele e 1.
       let value = null;
-      if (has) {
-        value = state.medida === "abs" ? num
+      const f = fatorDe(y, varName);
+      if (has && f !== null) {
+        value = state.medida === "abs" ? num * f
               : state.medida === "pib" ? (num / den) * 100
-              : num / den;
+              : ((num * f) / den) * porHabitantes(varName);
       }
       series.push({ year: y, value });
     }

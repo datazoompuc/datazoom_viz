@@ -6,6 +6,10 @@
 # but writes static files instead of feeding a Shiny session. Output
 # goes to web/map_dz_munic_cempre/data/, consumed by app.js.
 #
+# Besides the CEMPRE base, reads data/population.rds and data/pibmunic.rds
+# (denominators) and data/inpc.rds (price index for real wages). Each has
+# its own script in data-raw/.
+#
 # Run from repo root: Rscript web/_export/export_cempre_mapa.R
 ############################################################
 
@@ -106,6 +110,50 @@ pib_munic <- readRDS("data/pibmunic.rds") %>%
   filter(nivel == "municipio", !is.na(pib)) %>%
   transmute(cod_ibge = as.character(cod_ibge), ano, pib = pib * 1000)
 
+# Indice de precos para os salarios reais (Issue #271).
+#
+# Vai um FATOR por ano, nao os salarios ja deflacionados, pelo mesmo motivo dos
+# denominadores: o app alterna entre nominal e real em tempo de render, e o
+# fator e o unico pedaco que o navegador nao tem como calcular. Valor real =
+# nominal x fator. Sao 15 numeros, entao vao no dictionary.json, junto com o
+# indice e o ano-base que o rotulo do app precisa mostrar.
+#
+# O salario do CEMPRE e o total pago ao longo do ano, entao o nivel de precos
+# de cada ano e a MEDIA dos 12 meses do INPC, e nao o de dezembro. Fator do
+# ano t = media do ano-base / media de t. So entram anos com os 12 meses.
+#
+# Ano-base NULL = o ultimo ano completo do INPC, para os valores sairem em R$
+# de hoje e nao de 2020. Ele avanca sozinho quando o INPC fecha um ano e o
+# export roda de novo, e o rotulo do app ("R$ de 2025") sai daqui: nao ha nada
+# fixo para editar. Para travar um ano, ponha o numero.
+#
+# Por que INPC e nao IPCA: ver data-raw/README_inpc_data.md.
+ano_base_precos <- NULL
+
+inpc_anual <- readRDS("data/inpc.rds") %>%
+  group_by(ano) %>%
+  summarise(meses = n(), inpc_medio = mean(inpc), .groups = "drop") %>%
+  filter(meses == 12)
+
+if (is.null(ano_base_precos)) ano_base_precos <- max(inpc_anual$ano)
+if (!ano_base_precos %in% inpc_anual$ano) {
+  stop("O INPC nao tem os 12 meses de ", ano_base_precos, ", o ano-base pedido.")
+}
+anos_sem_inpc <- setdiff(all_years, inpc_anual$ano)
+if (length(anos_sem_inpc) > 0) {
+  stop("Falta o INPC (12 meses) de ", paste(anos_sem_inpc, collapse = ", "),
+       ". Rode data-raw/inpc.R antes do export.")
+}
+
+inpc_base <- inpc_anual$inpc_medio[inpc_anual$ano == ano_base_precos]
+fatores <- inpc_anual %>%
+  filter(ano %in% all_years) %>%
+  mutate(fator = round(inpc_base / inpc_medio, 6)) %>%
+  arrange(ano)
+message(sprintf("  INPC: valores reais em R$ de %d; fator de %d = %.3f, de %d = %.3f",
+                ano_base_precos, min(fatores$ano), fatores$fator[1],
+                max(fatores$ano), fatores$fator[nrow(fatores)]))
+
 attrs <- complete_grid %>%
   left_join(df_attrs, by = c("cod_ibge", "ano")) %>%
   left_join(munic_meta, by = "cod_ibge") %>%
@@ -148,11 +196,20 @@ dictionary <- list(
   pt = dic_pt,
   en = dic_en,
   year_inicio = year_inicio,
-  year_final = year_final
+  year_final = year_final,
+  # Fator por ano para levar os salarios a R$ do ano-base (ver o bloco do INPC
+  # acima). Lista nomeada para sair como objeto {"2006": 2.1, ...}, que o app
+  # le pelo ano.
+  precos = list(
+    indice   = "INPC",
+    ano_base = ano_base_precos,
+    fator    = as.list(setNames(fatores$fator, fatores$ano))
+  )
 )
 
+# digits = NA: o padrao do jsonlite (4 casas) cortaria o fator.
 write_json(dictionary, file.path(out_dir, "dictionary.json"),
-           dataframe = "rows", auto_unbox = TRUE, pretty = TRUE)
+           dataframe = "rows", auto_unbox = TRUE, pretty = TRUE, digits = NA)
 
 cat("Exported:\n",
     " -", file.path(out_dir, "municipalities.geojson"), "\n",
