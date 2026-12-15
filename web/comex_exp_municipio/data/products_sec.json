@@ -92,7 +92,7 @@
   "en": [
     {
       "var": "Animais vivos e produtos do reino animal",
-      "label": "Lives animals; Animal products"
+      "label": "Live animals; Animal products"
     },
     {
       "var": "Armas e munições; suas partes e acessórios",
@@ -100,7 +100,7 @@
     },
     {
       "var": "Calçado, chapéus e artefatos de uso semelhante, guarda-chuvas, guarda-sóis, bengalas, chicotes e suas partes; Penas preparadas e suas obras; Flores artificiais; Obras de cabelo",
-      "label": "Footwear, headgear, umbrellas, sun umbrellas, wlaking-sticks, seat-sticks, whips, riding-crops and parts thereof; Prepared feathers and articles made therewith; Artificial floweres; Articles of human hair"
+      "label": "Footwear, headgear, umbrellas, sun umbrellas, walking-sticks, seat-sticks, whips, riding-crops and parts thereof; Prepared feathers and articles made therewith; Artificial flowers; Articles of human hair"
     },
     {
       "var": "Gorduras e óleos animais ou vegetais; Produtos da sua dissociação; Gorduras alimentares elaboradas; Ceras de origem animal ou vegetal",
@@ -108,7 +108,7 @@
     },
     {
       "var": "Instrumentos e aparelhos de ótica, fotografia ou cinematografia, medida, controle ou de precisão; Instrumentos e aparelhos médico-cirúrgicos; Relógios e aparelhos semelhantes; Instrumentos musicais; Suas partes e acessórios",
-      "label": "Optical, photographic, cinematographic, measuring, checking, precision, medical or surgical instruments and apparatus; Clocks and watches; Musical instruments; Part and accessories thereof"
+      "label": "Optical, photographic, cinematographic, measuring, checking, precision, medical or surgical instruments and apparatus; Clocks and watches; Musical instruments; Parts and accessories thereof"
     },
     {
       "var": "Madeira, carvão vegetal e obras de madeira; Cortiça e suas obras; Obras de espartaria ou de cestaria",
@@ -120,7 +120,7 @@
     },
     {
       "var": "Matérias têxteis e suas obras",
-      "label": "Textiles and textiles articles"
+      "label": "Textiles and textile articles"
     },
     {
       "var": "Mercadorias e produtos diversos",
@@ -132,7 +132,7 @@
     },
     {
       "var": "Máquinas e aparelhos, material elétrico e suas partes; Aparelhos de gravação ou reprodução de som, aparelhos de gravação ou reprodução de imagens e de som em televisão, e suas partes e acessórios",
-      "label": "Machinery and mechanical appliances; Electrical equipment and parts thereof; Sound recorders and reproducers, sound recorders and producers of television image; Parts and accessoires of such articles"
+      "label": "Machinery and mechanical appliances; Electrical equipment and parts thereof; Sound recorders and reproducers, sound recorders and producers of television image; Parts and accessories of such articles"
     },
     {
       "var": "Objetos de arte, de coleção e antiguidades",

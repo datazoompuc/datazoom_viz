@@ -184,7 +184,11 @@
       unit_t: "t",
       unit_mil_t: "mil t",
       unit_mi_t: "mi t",
+      unit_bi: "bi",
+      unit_mi: "mi",
+      unit_mil: "mil",
       year_partial: "parcial · {n} meses",
+      ano_parcial_rotulo: "{ano} (parcial, {n} meses)",
       combo_placeholder: "Buscar…",
       combo_no_match: "Nenhum resultado",
       combo_count: "{n} de {total}",
@@ -389,7 +393,13 @@
       unit_t: "t",
       unit_mil_t: "thousand t",
       unit_mi_t: "million t",
+      // "mil" em ingles le como milhao: US$ 78,9 mil parecia US$ 78,9 milhoes.
+      // Abreviado, e nao por extenso: "million" nao cabe na coluna da Variacao.
+      unit_bi: "B",
+      unit_mi: "M",
+      unit_mil: "K",
       year_partial: "partial · {n} months",
+      ano_parcial_rotulo: "{ano} (partial, {n} months)",
       combo_placeholder: "Search…",
       combo_no_match: "No matches",
       combo_count: "{n} of {total}",
@@ -1574,7 +1584,14 @@
     const antigoA = state.yearA;
     const antigoB = state.yearB;
     if (!d.anos.has(state.yearA)) state.yearA = anos[0];
-    if (!d.anos.has(state.yearB)) state.yearB = anos[anos.length - 1];
+    // O fim do par é o último ano COMPLETO que o denominador cobre: a
+    // população vai até 2026, e "a série inteira" não pode acabar num ano
+    // com 9 meses.
+    if (!d.anos.has(state.yearB)) {
+      const completos = anos.filter((a) => !isAnoParcial(a));
+      const candidatos = completos.length ? completos : anos;
+      state.yearB = candidatos[candidatos.length - 1];
+    }
     if (state.yearA === antigoA && state.yearB === antigoB) return;
     const selA = document.getElementById("change-year-a");
     const selB = document.getElementById("change-year-b");
@@ -1894,6 +1911,16 @@
 
   function isAnoParcial(year) {
     return mesesDoAno(year) !== null;
+  }
+
+  // O ano como aparece onde ele vem sozinho, sem o seletor de ano ao lado
+  // (Variação: legenda, seletores A e B, tooltip). Sem a marca, 2026 com 9
+  // meses parecia ano cheio, e a variação de 1997 para ele trocava o sinal
+  // de 54 municípios em relação a 1997 → 2025.
+  function rotuloAno(year) {
+    const meses = mesesDoAno(year);
+    return meses === null ? String(year) :
+      I18N[state.lang].ano_parcial_rotulo.replace("{ano}", year).replace("{n}", meses);
   }
 
   // Último ano com 12 meses. É onde o app abre, para a visão padrão nunca
@@ -2543,9 +2570,15 @@
     return CATEGORY_COLORS[categoriaIdx] || OTHERS_COLOR;
   }
 
+  // Nomes do mapa no idioma da tela. O map_data.json traz as listas em
+  // portugues (que dao a ordem dos indices) e as paralelas em ingles.
+  function nomesDoMapa(lista) {
+    return (state.lang === "en" && mapData[lista + "_en"]) || mapData[lista];
+  }
+
   function mapCategoryLabel(categoriaIdx, t) {
     if (categoriaIdx === -1) return t.label_others;
-    return mapData.categorias[categoriaIdx] || t.label_others;
+    return nomesDoMapa("categorias")[categoriaIdx] || t.label_others;
   }
 
   function fmtPct(v) {
@@ -2580,17 +2613,17 @@
       const label = ratioClass === "sim" ? t.ratio_sim : t.ratio_nao;
       rows.push(`${t.tooltip_classe} <b>${label}</b>`);
       rows.push(`<hr style="border:0;border-top:1px solid rgba(255,255,255,0.2);margin:4px 0;">`);
-      rows.push(`${t.tooltip_produto_geral} <b>${mapData.produtos[cellAll.produtoIdx]}</b>`);
+      rows.push(`${t.tooltip_produto_geral} <b>${nomesDoMapa("produtos")[cellAll.produtoIdx]}</b>`);
       rows.push(`${t.tooltip_valor} <b>${fmtAbbrevValor(cellAll.fob)}</b> &nbsp; ${t.tooltip_quantidade} <b>${fmtAbbrevKg(cellAll.kg)}</b>`);
       rows.push(`${t.tooltip_participacao} <b>${fmtPct(cellAll.valor)}</b> <span style="font-size:0.85em;color:var(--muted);">${t.tooltip_valor_unidade}</span>`);
       if (cellForest) {
         rows.push(`<hr style="border:0;border-top:1px solid rgba(255,255,255,0.2);margin:4px 0;">`);
-        rows.push(`${t.tooltip_produto_floresta} <b>${mapData.produtos[cellForest.produtoIdx]}</b>`);
+        rows.push(`${t.tooltip_produto_floresta} <b>${nomesDoMapa("produtos")[cellForest.produtoIdx]}</b>`);
         rows.push(`${t.tooltip_valor} <b>${fmtAbbrevValor(cellForest.fob)}</b> &nbsp; ${t.tooltip_quantidade} <b>${fmtAbbrevKg(cellForest.kg)}</b>`);
         rows.push(`${t.tooltip_participacao} <b>${fmtPct(cellForest.valor)}</b> <span style="font-size:0.85em;color:var(--muted);">${t.tooltip_valor_unidade}</span>`);
       }
     } else if (cellAll) {
-      rows.push(`${t.tooltip_produto} <b>${mapData.produtos[cellAll.produtoIdx]}</b>`);
+      rows.push(`${t.tooltip_produto} <b>${nomesDoMapa("produtos")[cellAll.produtoIdx]}</b>`);
       rows.push(`${t.tooltip_categoria} <b>${mapCategoryLabel(cellAll.categoriaIdx, t)}</b>`);
       rows.push(`${t.tooltip_valor} <b>${fmtAbbrevValor(cellAll.fob)}</b>`);
       rows.push(`${t.tooltip_quantidade} <b>${fmtAbbrevKg(cellAll.kg)}</b>`);
@@ -2689,7 +2722,7 @@
       html += `<div class="legend-row"><span class="swatch" style="background:${MAP_RATIO_COLORS.nao}"></span>${t.ratio_nao}</div>`;
     } else {
       html += `<div class="legend-title">${t.legend_title_category}</div>`;
-      mapData.categorias.forEach((nome, i) => {
+      nomesDoMapa("categorias").forEach((nome, i) => {
         html += `<div class="legend-row"><span class="swatch" style="background:${CATEGORY_COLORS[i]}"></span>${nome}</div>`;
       });
       html += `<div class="legend-row"><span class="swatch" style="background:${OTHERS_COLOR}"></span>${t.label_others}</div>`;
@@ -2700,7 +2733,7 @@
 
   // ---- State init from query string ----
 
-  // Nomes de secao que o app ja publicou e que mudaram por correcao de grafia
+  // Nomes de secao e de capitulo que o app ja publicou e que mudaram por correcao de grafia
   // da fonte (CORRECOES_ROTULO em data-raw/comex.R; as duas listas andam
   // juntas). A URL leva o NOME da categoria, e um link compartilhado com a
   // grafia velha caia calado em outra: "Animais vivos" nos seletores de uma
@@ -2709,6 +2742,9 @@
   const NOMES_ANTIGOS = [
     ["Produtos das indútrias alimentares", "Produtos das indústrias alimentares"],
     ["Produtos da sua dossociação", "Produtos da sua dissociação"],
+    // Capitulo 26, que tambem e categoria do mapa e nome de capitulo nos
+    // seletores de nivel SH2.
+    ["Minerios, escórias e cinzas", "Minérios, escórias e cinzas"],
   ];
 
   function initState() {
@@ -2770,7 +2806,7 @@
     const bVeioDaUrl = Number.isFinite(qYearB) && qYearB >= dictionary.year_inicio && qYearB <= dictionary.year_final;
     parDeAnosEscolhidoPelaPessoa = aVeioDaUrl || bVeioDaUrl;
     state.yearA = aVeioDaUrl ? qYearA : dictionary.year_inicio;
-    state.yearB = bVeioDaUrl ? qYearB : dictionary.year_final;
+    state.yearB = bVeioDaUrl ? qYearB : ultimoAnoCompleto();
     state.changeOrientation = ORIENTACOES.includes(qChangeOrientation) ? qChangeOrientation : "municipio";
     state.changeAggLevel = ["all", "sec", "sh2"].includes(qChangeAggLevel) ? qChangeAggLevel : "all";
     state.changeCategory = qChangeCategory || null;
@@ -5202,8 +5238,11 @@
   }
 
   function renderChange() {
-    document.getElementById("change-legend-a-label").textContent = state.yearA;
-    document.getElementById("change-legend-b-label").textContent = state.yearB;
+    document.getElementById("change-legend-a-label").textContent = rotuloAno(state.yearA);
+    document.getElementById("change-legend-b-label").textContent = rotuloAno(state.yearB);
+    for (const id of ["change-year-a", "change-year-b"]) {
+      for (const opt of document.getElementById(id).options) opt.textContent = rotuloAno(parseInt(opt.value, 10));
+    }
 
     if (!denominadorCarregado(carregandoNoContainer("change-rows"))) return;
     // A Variacao compara DOIS anos, entao basta um deles sem denominador para
@@ -5386,8 +5425,8 @@
     const pct = r.valueA !== 0 ? (r.delta / Math.abs(r.valueA)) * 100 : null;
     tooltip.innerHTML =
       "<strong>" + fullLabelFor(r) + "</strong><br>" +
-      state.yearA + ": " + fmtMedidaCheia(r.valueA) + "<br>" +
-      state.yearB + ": " + fmtMedidaCheia(r.valueB) + "<br>" +
+      rotuloAno(state.yearA) + ": " + fmtMedidaCheia(r.valueA) + "<br>" +
+      rotuloAno(state.yearB) + ": " + fmtMedidaCheia(r.valueB) + "<br>" +
       // Em % do PIB a diferenca e em PONTOS PERCENTUAIS, e logo ao lado vem a
       // variacao relativa, tambem em %. Sem o "p.p." os dois numeros parecem
       // a mesma coisa e nao sao.
@@ -6179,8 +6218,27 @@
     const years = series[0].years;
     const logScale = state.exploreLog;
     const allValues = series.filter((s) => !s.undefinedIndex).flatMap((s) => s.values);
-    const rawMax = Math.max(...allValues, 1);
-    const rawMin = logScale ? Math.min(...allValues.filter((v) => v > 0), 1) : Math.min(0, ...allValues);
+    // Os limites saem do dado, sem piso de 1. O piso existia contra a
+    // divisao por zero da serie toda zero, mas em % do mundo os valores ficam
+    // abaixo de 0,1 e o eixo ia ate 1%, com as linhas grudadas no chao; na
+    // escala log, o eixo comecava em US$ 1 para series de milhoes.
+    const positivos = allValues.filter((v) => v > 0);
+    let rawMin, rawMax, passo = null;
+    if (logScale) {
+      rawMin = Math.min(...positivos);
+      rawMax = Math.max(...positivos);
+      if (rawMax <= rawMin) { rawMin /= 10; rawMax *= 10; }
+    } else {
+      // Marcas em passos redondos (1, 2, 2,5 ou 5 vezes uma potencia de 10),
+      // em vez de quartos do maximo: "3,1 bi · 6,2 bi", "1010 · 2019".
+      const lo = Math.min(0, ...allValues);
+      const hi = Math.max(0, ...allValues);
+      const bruto = (hi - lo) / 4 || 1;
+      const pot = Math.pow(10, Math.floor(Math.log10(bruto)));
+      passo = [1, 2, 2.5, 5, 10].map((m) => m * pot).find((c) => c >= bruto * 0.999);
+      rawMin = Math.floor(lo / passo) * passo;
+      rawMax = Math.max(Math.ceil(hi / passo) * passo, rawMin + passo);
+    }
 
     const xFor = (year) => EXPLORE_PAD_L + ((year - dictionary.year_inicio) / (dictionary.year_final - dictionary.year_inicio)) * (EXPLORE_VB_W - EXPLORE_PAD_L - EXPLORE_PAD_R);
     const yFor = (value) => {
@@ -6202,14 +6260,14 @@
       return el;
     };
 
-    for (let i = 0; i <= 4; i++) {
-      const v = logScale
-        ? rawMin * Math.pow(rawMax / rawMin, i / 4)
-        : rawMin + ((rawMax - rawMin) / 4) * i;
+    const marcas = logScale
+      ? [0, 1, 2, 3, 4].map((i) => rawMin * Math.pow(rawMax / rawMin, i / 4))
+      : Array.from({ length: Math.round((rawMax - rawMin) / passo) + 1 }, (_, i) => rawMin + passo * i);
+    for (const v of marcas) {
       const y = yFor(v);
       addEl("line", { class: "comp-gridline", x1: EXPLORE_PAD_L, x2: EXPLORE_VB_W - EXPLORE_PAD_R, y1: y, y2: y });
       addEl("text", { class: "comp-axis-label", x: EXPLORE_PAD_L - 8, y: y + 3, "text-anchor": "end" }).textContent =
-        state.exploreIndex ? Math.round(v) : fmtAbbrev(v);
+        state.exploreIndex ? Math.round(v).toLocaleString(numLocale()) : fmtAbbrev(v);
     }
 
     for (const y of years) {
@@ -6979,10 +7037,11 @@
 
   function fmtAbbrevValor(x) {
     const abs = Math.abs(x);
+    const t = I18N[state.lang];
     const fmt1 = (v) => v.toLocaleString(numLocale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 });
-    if (abs >= 1e9) return "US$ " + fmt1(x / 1e9) + " bi";
-    if (abs >= 1e6) return "US$ " + fmt1(x / 1e6) + " mi";
-    if (abs >= 1e3) return "US$ " + fmt1(x / 1e3) + " mil";
+    if (abs >= 1e9) return "US$ " + fmt1(x / 1e9) + " " + t.unit_bi;
+    if (abs >= 1e6) return "US$ " + fmt1(x / 1e6) + " " + t.unit_mi;
+    if (abs >= 1e3) return "US$ " + fmt1(x / 1e3) + " " + t.unit_mil;
     return "US$ " + fmtNumber(x);
   }
 
