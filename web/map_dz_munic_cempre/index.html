@@ -41,6 +41,7 @@
     <div class="var_selec_group">
       <label id="label_x_name" for="x-select"></label>
       <select id="x-select"></select>
+      <p class="medida-hint" id="var-nota"></p>
     </div>
     <div class="var_selec_group">
       <label id="label_medida"></label>
@@ -64,6 +65,7 @@
       <div class="sparkline-wrap">
         <svg id="year-sparkline" viewBox="0 0 260 40" preserveAspectRatio="none">
           <path id="spark-area" class="spark-area"></path>
+          <line id="spark-quebra" class="spark-quebra" y1="0" y2="40" style="display: none"></line>
           <path id="spark-line" class="spark-line"></path>
           <line id="spark-guide" class="spark-guide" y1="0" y2="40"></line>
           <line id="spark-hover-line" class="spark-hover-line" y1="0" y2="40"></line>
@@ -83,6 +85,7 @@
         <input type="range" id="year-slider" step="1">
         <span id="year-value" class="year-value"></span>
       </div>
+      <p class="medida-hint ano-nota" id="ano-nota" hidden></p>
     </div>
     <div class="spacer"></div>
     <button id="compare-toggle" class="btn-primary">
@@ -119,6 +122,7 @@
             <span class="compare-legend-chip"><span class="compare-legend-dot compare-legend-dot-b"></span><span id="compare-legend-b-label"></span></span>
           </div>
         </div>
+        <div id="dumbbell-quebra" class="dumbbell-note dumbbell-quebra hidden"></div>
         <div class="dumbbell-axis">
           <div class="dumbbell-col-label"></div>
           <div class="dumbbell-col-track">

@@ -80,12 +80,36 @@ munic_meta <- datazoom.amazonia::municipalities %>%
 df_attrs <- readRDS("data/cempre_municipality_dza.rds") %>%
   mutate(
     cod_ibge = as.character(cod_ibge),
+    ano = as.integer(ano),
     cempre_salarios_remuneracoes = cempre_salarios_remuneracoes * 1000
   )
 
-year_inicio <- 2006
-year_final <- 2020
-all_years <- year_inicio:year_final
+# A base de dez/2026 em diante (data-raw/cempre_municipality.R) traz a tabela do
+# SIDRA de cada ano. A anterior nao trazia, e parava em 2020.
+if (!"tabela_sidra" %in% names(df_attrs)) {
+  stop("data/cempre_municipality_dza.rds esta no formato antigo (sem tabela_sidra). ",
+       "Rode data-raw/cempre_municipality.R antes do export.")
+}
+
+# Os anos saem da propria base, como o RUNBOOK promete ("o intervalo sai do
+# proprio dado"). Ate dez/2026 havia 2006 e 2020 fixos aqui, e por isso o mapa
+# nunca passou de 2020 mesmo com dado novo.
+year_inicio <- min(df_attrs$ano)
+year_final  <- max(df_attrs$ano)
+all_years   <- year_inicio:year_final
+
+# Quebra de serie: o IBGE encerrou a tabela 6449 em 2021 e publica 2022 em
+# diante na 9418, com outra metodologia (Nota tecnica 01/2024). As duas nao sao
+# comparaveis, e o app precisa saber onde avisar. quebra_serie = primeiro ano
+# cuja tabela e diferente da do primeiro ano; NULL se a base tiver uma serie so.
+tabela_por_ano <- df_attrs %>% distinct(ano, tabela_sidra) %>% arrange(ano)
+if (anyDuplicated(tabela_por_ano$ano)) {
+  stop("Um mesmo ano aparece com duas tabelas do SIDRA na base do CEMPRE.")
+}
+anos_outra_tabela <- tabela_por_ano$ano[tabela_por_ano$tabela_sidra != tabela_por_ano$tabela_sidra[1]]
+quebra_serie <- if (length(anos_outra_tabela) > 0) min(anos_outra_tabela) else NULL
+message("  CEMPRE: ", year_inicio, "-", year_final,
+        if (is.null(quebra_serie)) ", uma serie so" else paste0(", nova serie a partir de ", quebra_serie))
 
 complete_grid <- tidyr::expand_grid(cod_ibge = munic_geo$cod_ibge, ano = all_years)
 
@@ -101,22 +125,46 @@ complete_grid <- tidyr::expand_grid(cod_ibge = munic_geo$cod_ibge, ano = all_yea
 #
 # Mojui dos Campos (PA) fica sem denominador de 2006 a 2011 (populacao) e ate
 # 2012 (PIB): o municipio foi criado em 2012, desmembrado de Santarem, entao
-# nao existia. Sao 6 e 7 linhas de 11.580, e ficar NA ali e o certo.
+# nao existia. Sao 6 e 7 linhas, e ficar NA ali e o certo.
 pop_munic <- readRDS("data/population.rds") %>%
   filter(nivel == "municipio", !is.na(populacao)) %>%
-  transmute(cod_ibge = as.character(cod_ibge), ano, populacao)
+  transmute(cod_ibge = as.character(cod_ibge), ano = as.integer(ano), populacao)
+
+# 2023 nao existe na populacao do IBGE: nao houve estimativa entre o Censo 2022
+# e a estimativa de 2024 (ver data-raw/README_population_data.md). Sem ela, o
+# "por 100 mil habitantes" de 2023 sairia todo em branco. Um ano do app sem
+# populacao nenhuma, mas com o anterior e o seguinte, e preenchido pela media
+# geometrica dos dois, municipio a municipio: e o valor de um crescimento
+# constante entre eles. So isso; um buraco de dois anos ou na ponta fica NA.
+anos_pop <- unique(pop_munic$ano)
+anos_interpolar <- all_years[!all_years %in% anos_pop &
+                               (all_years - 1) %in% anos_pop &
+                               (all_years + 1) %in% anos_pop]
+if (length(anos_interpolar) > 0) {
+  interpolada <- bind_rows(lapply(anos_interpolar, function(a) {
+    inner_join(
+      filter(pop_munic, ano == a - 1) %>% select(cod_ibge, antes = populacao),
+      filter(pop_munic, ano == a + 1) %>% select(cod_ibge, depois = populacao),
+      by = "cod_ibge"
+    ) %>%
+      transmute(cod_ibge, ano = as.integer(a), populacao = sqrt(antes * depois))
+  }))
+  pop_munic <- bind_rows(pop_munic, interpolada)
+  message("  populacao interpolada (media geometrica dos vizinhos) em: ",
+          paste(anos_interpolar, collapse = ", "))
+}
 
 pib_munic <- readRDS("data/pibmunic.rds") %>%
   filter(nivel == "municipio", !is.na(pib)) %>%
-  transmute(cod_ibge = as.character(cod_ibge), ano, pib = pib * 1000)
+  transmute(cod_ibge = as.character(cod_ibge), ano = as.integer(ano), pib = pib * 1000)
 
 # Indice de precos para os salarios reais (Issue #271).
 #
 # Vai um FATOR por ano, nao os salarios ja deflacionados, pelo mesmo motivo dos
 # denominadores: o app alterna entre nominal e real em tempo de render, e o
 # fator e o unico pedaco que o navegador nao tem como calcular. Valor real =
-# nominal x fator. Sao 15 numeros, entao vao no dictionary.json, junto com o
-# indice e o ano-base que o rotulo do app precisa mostrar.
+# nominal x fator. E um numero por ano, entao vao no dictionary.json, junto com
+# o indice e o ano-base que o rotulo do app precisa mostrar.
 #
 # O salario do CEMPRE e o total pago ao longo do ano, entao o nivel de precos
 # de cada ano e a MEDIA dos 12 meses do INPC, e nao o de dezembro. Fator do
@@ -166,31 +214,94 @@ attrs <- complete_grid %>%
 
 # Os joins nao podem ter multiplicado linhas nem perdido o que ja existia.
 stopifnot(nrow(attrs) == nrow(complete_grid))
+
+# Cobertura dos denominadores, por ano. Um ano INTEIRO sem denominador e
+# esperado e so avisado: o PIB municipal sai uns dois anos depois do CEMPRE (o
+# de 2024 foi adiado pelo IBGE para 2027), e o app mostra "sem dado" com um
+# aviso nesse ano. Fora desses anos, so Mojui dos Campos pode faltar.
 cobertura <- attrs %>%
-  summarise(
-    sem_pop = sum(is.na(populacao)),
-    sem_pib = sum(is.na(pib))
-  )
-if (cobertura$sem_pop > 20 || cobertura$sem_pib > 20) {
+  group_by(ano) %>%
+  summarise(sem_pop = sum(is.na(populacao)), sem_pib = sum(is.na(pib)),
+            linhas = n(), .groups = "drop")
+anos_sem_pop <- cobertura$ano[cobertura$sem_pop == cobertura$linhas]
+anos_sem_pib <- cobertura$ano[cobertura$sem_pib == cobertura$linhas]
+if (length(anos_sem_pop) > 0) message("  ano(s) sem populacao: ", paste(anos_sem_pop, collapse = ", "))
+if (length(anos_sem_pib) > 0) message("  ano(s) sem PIB municipal: ", paste(anos_sem_pib, collapse = ", "))
+
+buracos_pop <- sum(cobertura$sem_pop[!cobertura$ano %in% anos_sem_pop])
+buracos_pib <- sum(cobertura$sem_pib[!cobertura$ano %in% anos_sem_pib])
+if (buracos_pop > 20 || buracos_pib > 20) {
   stop(sprintf(
-    "Denominador faltando em linhas demais (%d sem populacao, %d sem PIB). Esperado: so Mojui dos Campos, ate 13 linhas.",
-    cobertura$sem_pop, cobertura$sem_pib))
+    "Denominador faltando em linhas demais (%d sem populacao, %d sem PIB, fora dos anos inteiros sem dado). Esperado: so Mojui dos Campos, ate 13 linhas.",
+    buracos_pop, buracos_pib))
 }
-message(sprintf("  denominadores: %d linhas sem populacao, %d sem PIB (de %d)",
-                cobertura$sem_pop, cobertura$sem_pib, nrow(attrs)))
+message(sprintf("  denominadores: %d linhas sem populacao, %d sem PIB (de %d), fora dos anos inteiros sem dado",
+                buracos_pop, buracos_pib, nrow(attrs)))
 
 write_json(attrs, file.path(out_dir, "attributes.json"),
            dataframe = "rows", na = "null", auto_unbox = TRUE)
 
-# ---- Variable dictionary (pt/en labels, units) for the 4 CEMPRE vars ----
+# ---- Dicionario das 4 variaveis (pt/en): rotulo, unidade e nota ----
+#
+# Proprio deste app desde dez/2026 (Issue #271: "esses dados sao de formais ou
+# sao gerais? Nao esta claro"). Antes vinha de data/dz_munic_dic.csv, que e
+# compartilhado com os apps Shiny e (1) nao dizia que o CEMPRE cobre so o setor
+# formal e (2) dava "Estabelecimentos" como unidade de uma contagem de empresas.
+# O CSV e o data-raw/dz_munic.R nao mudaram, para nao mexer nos apps Shiny; se
+# um dia forem corrigidos, este bloco pode voltar a le-los.
+#
+# `label` e `unidade` montam a legenda, o tooltip e o titulo da imagem salva;
+# `nota` aparece embaixo do seletor de variavel. As notas seguem as definicoes
+# do IBGE: organizacoes ativas com CNPJ (inclusive orgaos publicos e entidades
+# sem fins lucrativos), sem MEI; pessoal ocupado em 31/12 = assalariados mais
+# socios e proprietarios. A ordem das linhas e a ordem do menu.
+# Os acentos vao escritos como \uXXXX ("\u00e7" e o "c" cedilha): o arquivo
+# continua so em ASCII, como sempre foi, e o R le o texto certo em qualquer
+# codificacao. Um acento literal, lido por um R para Windows anterior ao 4.2,
+# chegaria ao JSON como lixo.
+dic_pt <- tibble::tribble(
+  ~var, ~label, ~unidade, ~nota,
+  "cempre_n_empresas_organizacoes",
+  "Empresas e outras organiza\u00e7\u00f5es formais",
+  "Empresas e organiza\u00e7\u00f5es",
+  "Empresas, \u00f3rg\u00e3os p\u00fablicos e entidades sem fins lucrativos com CNPJ ativo no munic\u00edpio. N\u00e3o inclui MEI.",
+  "cempre_n_ocupados",
+  "Pessoal ocupado em empresas e organiza\u00e7\u00f5es formais",
+  "Pessoas",
+  "Assalariados mais s\u00f3cios e propriet\u00e1rios, em 31 de dezembro. S\u00f3 emprego formal: n\u00e3o inclui trabalho informal nem MEI.",
+  "cempre_n_ocupados_assalariados",
+  "Assalariados em empresas e organiza\u00e7\u00f5es formais",
+  "Pessoas",
+  "Pessoas com v\u00ednculo empregat\u00edcio (inclusive servidores p\u00fablicos), em 31 de dezembro. N\u00e3o inclui s\u00f3cios e propriet\u00e1rios.",
+  "cempre_salarios_remuneracoes",
+  "Sal\u00e1rios pagos por empresas e organiza\u00e7\u00f5es formais",
+  "R$",
+  "Sal\u00e1rios e outras remunera\u00e7\u00f5es pagos ao longo do ano por empresas, \u00f3rg\u00e3os p\u00fablicos e entidades com CNPJ no munic\u00edpio."
+)
 
-dic_pt <- data.table::fread("data/dz_munic_dic.csv", encoding = "UTF-8") %>%
-  filter(var_group == "IBGE - CEMPRE") %>%
-  transmute(var, label, unidade)
+dic_en <- tibble::tribble(
+  ~var, ~label, ~unidade, ~nota,
+  "cempre_n_empresas_organizacoes",
+  "Formal companies and other organizations",
+  "Companies and organizations",
+  "Companies, public bodies and non-profits with an active CNPJ (tax ID) in the municipality. Excludes individual micro-entrepreneurs (MEI).",
+  "cempre_n_ocupados",
+  "People employed by formal companies and organizations",
+  "People",
+  "Employees plus partners and owners, on December 31. Formal jobs only: excludes informal work and MEI.",
+  "cempre_n_ocupados_assalariados",
+  "Employees of formal companies and organizations",
+  "People",
+  "People with an employment contract (including civil servants), on December 31. Excludes partners and owners.",
+  "cempre_salarios_remuneracoes",
+  "Wages paid by formal companies and organizations",
+  "R$",
+  "Wages and other remuneration paid over the year by companies, public bodies and non-profits with a CNPJ in the municipality."
+)
 
-dic_en <- data.table::fread("data/dz_munic_dic_en.csv", encoding = "UTF-8") %>%
-  filter(var_group == "IBGE - CEMPRE") %>%
-  transmute(var, label, unidade)
+# As duas linguas e os dados tem de falar das mesmas variaveis.
+stopifnot(identical(dic_pt$var, dic_en$var),
+          setequal(dic_pt$var, grep("^cempre_", names(attrs), value = TRUE)))
 
 dictionary <- list(
   pt = dic_pt,
@@ -206,6 +317,10 @@ dictionary <- list(
     fator    = as.list(setNames(fatores$fator, fatores$ano))
   )
 )
+
+# Primeiro ano da serie nova do IBGE, onde o app marca a quebra. So entra se
+# existir: um NULL viraria {} no JSON, e o app o leria como uma quebra.
+if (!is.null(quebra_serie)) dictionary$quebra_serie <- quebra_serie
 
 # digits = NA: o padrao do jsonlite (4 casas) cortaria o fator.
 write_json(dictionary, file.path(out_dir, "dictionary.json"),

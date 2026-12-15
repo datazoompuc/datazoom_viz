@@ -755,3 +755,31 @@ html, body {
    de idioma. Sem ele, é espaço morto. */
 .embed .plot-title,
 .embed .plot-subtitle { padding-right: 0; }
+
+/* ---- Quebra de série do IBGE (2022) ----
+   A marca pontilhada na sparkline e a borda da nota embaixo do slider têm a
+   mesma cor, para se lerem juntas. Âmbar: é aviso, e fica longe tanto do verde
+   da barra lateral quanto do ameixa do mapa. */
+.spark-quebra {
+  stroke: #f2c46d;
+  stroke-width: 1.5;
+  stroke-dasharray: 1 3;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
+}
+
+.ano-nota {
+  border-left: 2px dotted #f2c46d;
+  padding-left: 8px;
+}
+
+.ano-nota[hidden] {
+  display: none;
+}
+
+/* No modo Comparar, quando os dois anos ficam de lados diferentes da quebra. */
+.dumbbell-quebra {
+  color: #6b4500;
+  background: #fff4dc;
+  border-bottom: 1px solid #f0dcae;
+}

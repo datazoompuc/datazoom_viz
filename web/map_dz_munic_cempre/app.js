@@ -14,7 +14,7 @@
   const I18N = {
     pt: {
       plot_name: "Data Zoom Amazônia",
-      plot_desc: "Compilação de dados ao nível municipal (CEMPRE)",
+      plot_desc: "Empresas e emprego formal por município (CEMPRE/IBGE)",
       label_var_name: "VARIÁVEIS:",
       label_x_name: "Seleciona variável (x)",
       label_year: "Ano referente",
@@ -37,7 +37,7 @@
       precos_real: "Reais",
       precos_hint_nominal: "Em R$ de cada ano, sem descontar a inflação.",
       precos_hint_real: (indice, ano) => `Corrigidos pelo ${indice} (média do ano), em R$ de ${ano}.`,
-      precos_hint_contagem: "Contagens não mudam com a inflação: isto vale só para salários.",
+      precos_hint_contagem: "Só vale para salários.",
       precos_hint_pib: "Em % do PIB, nominal e real dão o mesmo número: salário e PIB são do mesmo ano, e a inflação se cancela na divisão.",
       label_no_data: "Sem dado",
       label_compare_state: "Estado",
@@ -49,11 +49,16 @@
       label_load_error: "Não foi possível carregar os dados.",
       label_retry: "Tentar novamente",
       dumbbell_note: (n) => `${n} município(s) sem dado em um dos dois anos selecionados`,
+      dumbbell_quebra: (ano) => `Os dois anos estão em séries diferentes do IBGE (nova série a partir de ${ano}): a diferença mistura a mudança de metodologia com a mudança real.`,
+      nota_quebra: (ano) => `Nova série do IBGE a partir de ${ano}: não compare com os anos anteriores.`,
+      medida_hint_sem_pop: (ano) => `O IBGE não publicou população de ${ano}: o mapa fica sem dado neste ano.`,
+      medida_hint_sem_pib: (ano) => `O PIB municipal de ${ano} ainda não foi publicado pelo IBGE: o mapa fica sem dado neste ano.`,
+      fonte: "Fonte: IBGE, CEMPRE",
       btn_lang: "English"
     },
     en: {
       plot_name: "Data Zoom Amazônia",
-      plot_desc: "Data compilation at municipality level (CEMPRE)",
+      plot_desc: "Formal companies and employment by municipality (CEMPRE/IBGE)",
       label_var_name: "VARIABLES:",
       label_x_name: "Select variable (x)",
       label_year: "Reference year",
@@ -76,7 +81,7 @@
       precos_real: "Real",
       precos_hint_nominal: "In R$ of each year, not adjusted for inflation.",
       precos_hint_real: (indice, ano) => `Adjusted by the ${indice} (annual average), in ${ano} R$.`,
-      precos_hint_contagem: "Counts don't change with inflation: this applies to wages only.",
+      precos_hint_contagem: "Wages only.",
       precos_hint_pib: "As % of GDP, nominal and real give the same number: wages and GDP are from the same year, so inflation cancels out.",
       label_no_data: "No data",
       label_compare_state: "State",
@@ -88,6 +93,11 @@
       label_load_error: "Could not load the data.",
       label_retry: "Try again",
       dumbbell_note: (n) => `${n} municipalit${n === 1 ? "y" : "ies"} missing data in one of the selected years`,
+      dumbbell_quebra: (ano) => `The two years belong to different IBGE series (new series from ${ano}): the difference mixes a change in method with real change.`,
+      nota_quebra: (ano) => `New IBGE series from ${ano}: don't compare with earlier years.`,
+      medida_hint_sem_pop: (ano) => `IBGE published no population for ${ano}: the map has no data this year.`,
+      medida_hint_sem_pib: (ano) => `IBGE has not yet published municipal GDP for ${ano}: the map has no data this year.`,
+      fonte: "Source: IBGE, CEMPRE",
       btn_lang: "Português"
     }
   };
@@ -187,6 +197,7 @@
   let municGeo, statesGeo, legalAmazonGeo, attributesByYear, dictionary, fullDomainByVar;
   let statesList = []; // sorted unique UF codes present in the data, for the compare-mode state filter
   let municMetaByCodIbge; // cod_ibge -> { estado, nome }, for the dumbbell chart's per-municipality lookups
+  let anosComDenominador = { hab: new Set(), pib: new Set() }; // anos com populacao / PIB em algum municipio, ver avisoMedida()
 
   // Built once in buildMapLayer(); year/variable/lang changes update these
   // layers in place (setStyle / setTooltipContent) instead of tearing down
@@ -218,6 +229,7 @@
     fullDomainByVar = computeFullDomains(attrs, dict.pt.map((d) => d.var));
     statesList = computeStatesList(attrs);
     municMetaByCodIbge = buildMunicMeta(attrs);
+    anosComDenominador = computeAnosComDenominador(attrs);
 
     initState();
     initMap();
@@ -264,6 +276,34 @@
       if (!meta.has(row.cod_ibge)) meta.set(row.cod_ibge, { estado: row.estado, nome: row.nm_municip });
     }
     return meta;
+  }
+
+  // Anos em que ao menos um municipio tem o denominador. Um ano fora disso (o
+  // PIB municipal de 2024, que o IBGE ainda nao publicou) deixa o mapa inteiro
+  // sem dado naquela medida, e o app avisa por que (ver avisoMedida).
+  function computeAnosComDenominador(rows) {
+    const anos = { hab: new Set(), pib: new Set() };
+    for (const row of rows) {
+      if (row.populacao) anos.hab.add(row.ano);
+      if (row.pib) anos.pib.add(row.ano);
+    }
+    return anos;
+  }
+
+  // ---- Quebra de serie do IBGE ----
+  //
+  // O IBGE encerrou a tabela 6449 em 2021 e publica 2022 em diante na 9418,
+  // com outra metodologia: as duas series nao sao comparaveis (Issue #271).
+  // O export manda o primeiro ano da serie nova em `quebra_serie`; sem ele
+  // (export antigo, ou base com uma serie so), nada e marcado.
+  function quebraSerie() {
+    return typeof dictionary.quebra_serie === "number" ? dictionary.quebra_serie : null;
+  }
+
+  // Os dois anos estao de lados diferentes da quebra?
+  function atravessaQuebra(anoA, anoB) {
+    const q = quebraSerie();
+    return q !== null && Math.min(anoA, anoB) < q && Math.max(anoA, anoB) >= q;
   }
 
   function groupByYear(rows) {
@@ -551,11 +591,28 @@
       btn.title = vale ? "" : t.medida_hint_pib;
       btn.classList.toggle("active", state.medida === m);
     }
-    const hint = document.getElementById("medida-hint");
-    if (hint) hint.textContent = medidaVale(state.x, "pib") ? "" : t.medida_hint_pib;
+    avisoMedida();
     // A medida decide se nominal/real vale (em % do PIB nao vale), entao os
     // dois alternadores se atualizam juntos.
     aplicarPrecos();
+  }
+
+  // A linha embaixo dos botoes de medida. Depende da variavel, da medida e do
+  // ano, por isso applyYear() tambem a chama. O aviso de ano sem denominador
+  // vem primeiro: e ele que explica um mapa inteiro sem cor.
+  function avisoMedida() {
+    const hint = document.getElementById("medida-hint");
+    if (!hint) return;
+    const t = I18N[state.lang];
+    let texto = "";
+    if (state.medida === "hab" && !anosComDenominador.hab.has(state.year)) {
+      texto = t.medida_hint_sem_pop(state.year);
+    } else if (state.medida === "pib" && !anosComDenominador.pib.has(state.year)) {
+      texto = t.medida_hint_sem_pib(state.year);
+    } else if (!medidaVale(state.x, "pib")) {
+      texto = t.medida_hint_pib;
+    }
+    hint.textContent = texto;
   }
 
   // Mesmo tratamento do alternador de medida: desabilitado, nao escondido, e
@@ -778,8 +835,14 @@
       document.getElementById("spark-hover-line").style.opacity = "0";
       document.getElementById("spark-hover-marker").style.opacity = "0";
       document.getElementById("spark-tooltip").style.opacity = "0";
+      // Abre comparando dentro de uma serie so: do primeiro ano ao ultimo
+      // antes da quebra (2006 x 2021), que e o maior intervalo comparavel.
+      // Ir alem disso continua possivel, com o aviso de dumbbell-quebra.
       if (state.yearA == null) state.yearA = dictionary.year_inicio;
-      if (state.yearB == null) state.yearB = dictionary.year_final;
+      if (state.yearB == null) {
+        const q = quebraSerie();
+        state.yearB = q !== null && q - 1 > dictionary.year_inicio ? q - 1 : dictionary.year_final;
+      }
       if (state.compareState == null) state.compareState = statesList[0];
       document.getElementById("compare-state-select").value = state.compareState;
 
@@ -890,6 +953,13 @@
     } else {
       note.textContent = "";
       note.classList.add("hidden");
+    }
+
+    const aviso = document.getElementById("dumbbell-quebra");
+    if (aviso) {
+      const atravessa = atravessaQuebra(state.yearA, state.yearB);
+      aviso.textContent = atravessa ? t.dumbbell_quebra(quebraSerie()) : "";
+      aviso.classList.toggle("hidden", !atravessa);
     }
   }
 
@@ -1166,7 +1236,7 @@
     ctx.font = `400 10px ${fontUi}`;
     ctx.fillStyle = "rgba(0,0,0,0.55)";
     ctx.textAlign = "right";
-    ctx.fillText("Tiles © Esri — Esri, DeLorme, NAVTEQ | Leaflet | datazoom.com.br/amazonia", width - 6, height - 14);
+    ctx.fillText(`${t.fonte} | Tiles © Esri — Esri, DeLorme, NAVTEQ | Leaflet | datazoom.com.br/amazonia`, width - 6, height - 14);
     ctx.textAlign = "left";
   }
 
@@ -1370,6 +1440,7 @@
     updateUrl();
     updateMapColors();
     updateSparklineMarker();
+    avisoMedida();
   }
 
   // User-initiated seek (slider drag, sparkline click) — also stops autoplay.
@@ -1462,6 +1533,15 @@
 
     const varMeta = dict.find((d) => d.var === state.x);
     document.getElementById("plot-subtitle").textContent = `${t.label_var_name} ${varMeta.label}`;
+
+    // O que a variavel mede (e que e so o setor formal), vindo do export. Fica
+    // vazio com um dictionary.json anterior a dez/2026, que nao tinha `nota`.
+    document.getElementById("var-nota").textContent = varMeta.nota || "";
+
+    const q = quebraSerie();
+    const anoNota = document.getElementById("ano-nota");
+    anoNota.textContent = q === null ? "" : t.nota_quebra(q);
+    anoNota.hidden = q === null;
 
     document.getElementById("compare-toggle-label").textContent =
       t[state.compareMode ? "btn_compare_exit" : "btn_compare"];
@@ -1671,13 +1751,38 @@
       ? SPARK_H / 2
       : SPARK_PAD + (1 - (value - minV) / (maxV - minV)) * (SPARK_H - 2 * SPARK_PAD));
 
+    // A linha NAO liga o ultimo ano da serie antiga ao primeiro da nova: o
+    // salto entre elas e de metodologia, nao de economia. Cada serie vira um
+    // trecho proprio (um "M" novo no path, que levanta a caneta), com a sua
+    // area, e uma marca vertical fica no meio do caminho entre as duas.
+    const q = quebraSerie();
     const known = sparkSeries.filter((d) => d.value !== null);
-    const pts = known.map((d) => `${sparkXFor(d.year).toFixed(1)},${sparkYFor(d.value).toFixed(1)}`);
+    const trechos = q === null
+      ? [known]
+      : [known.filter((d) => d.year < q), known.filter((d) => d.year >= q)];
+    let linha = "";
+    let area = "";
+    for (const trecho of trechos) {
+      if (!trecho.length) continue;
+      const pts = trecho.map((d) => `${sparkXFor(d.year).toFixed(1)},${sparkYFor(d.value).toFixed(1)}`);
+      const x0 = sparkXFor(trecho[0].year).toFixed(1);
+      const x1 = sparkXFor(trecho[trecho.length - 1].year).toFixed(1);
+      linha += `M${pts.join(" L")} `;
+      area += `M${x0},${SPARK_H} L${pts.join(" L")} L${x1},${SPARK_H} Z `;
+    }
+    document.getElementById("spark-line").setAttribute("d", linha.trim());
+    document.getElementById("spark-area").setAttribute("d", area.trim());
 
-    document.getElementById("spark-line").setAttribute("d", pts.length ? `M${pts.join(" L")}` : "");
-    document.getElementById("spark-area").setAttribute("d", pts.length
-      ? `M${sparkXFor(known[0].year).toFixed(1)},${SPARK_H} L${pts.join(" L")} L${sparkXFor(known[known.length - 1].year).toFixed(1)},${SPARK_H} Z`
-      : "");
+    const marcaQuebra = document.getElementById("spark-quebra");
+    if (marcaQuebra) {
+      const visivel = q !== null && q > dictionary.year_inicio && q <= dictionary.year_final;
+      marcaQuebra.style.display = visivel ? "" : "none";
+      if (visivel) {
+        const x = sparkXFor(q - 0.5);
+        marcaQuebra.setAttribute("x1", x);
+        marcaQuebra.setAttribute("x2", x);
+      }
+    }
 
     updateSparklineMarker();
   }

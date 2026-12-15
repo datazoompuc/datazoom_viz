@@ -2,49 +2,57 @@
   "pt": [
     {
       "var": "cempre_n_empresas_organizacoes",
-      "label": "Número de empresas e outras organizações",
-      "unidade": "Estabelecimentos"
+      "label": "Empresas e outras organizações formais",
+      "unidade": "Empresas e organizações",
+      "nota": "Empresas, órgãos públicos e entidades sem fins lucrativos com CNPJ ativo no município. Não inclui MEI."
     },
     {
       "var": "cempre_n_ocupados",
-      "label": "Número de pessoas ocupadas",
-      "unidade": "Pessoas"
+      "label": "Pessoal ocupado em empresas e organizações formais",
+      "unidade": "Pessoas",
+      "nota": "Assalariados mais sócios e proprietários, em 31 de dezembro. Só emprego formal: não inclui trabalho informal nem MEI."
     },
     {
       "var": "cempre_n_ocupados_assalariados",
-      "label": "Número de pessoas ocupadas assalariadas",
-      "unidade": "Pessoas"
+      "label": "Assalariados em empresas e organizações formais",
+      "unidade": "Pessoas",
+      "nota": "Pessoas com vínculo empregatício (inclusive servidores públicos), em 31 de dezembro. Não inclui sócios e proprietários."
     },
     {
       "var": "cempre_salarios_remuneracoes",
-      "label": "Salários e outras remunerações",
-      "unidade": "R$"
+      "label": "Salários pagos por empresas e organizações formais",
+      "unidade": "R$",
+      "nota": "Salários e outras remunerações pagos ao longo do ano por empresas, órgãos públicos e entidades com CNPJ no município."
     }
   ],
   "en": [
     {
       "var": "cempre_n_empresas_organizacoes",
-      "label": "Number of companies and other organizations",
-      "unidade": "Establishments"
+      "label": "Formal companies and other organizations",
+      "unidade": "Companies and organizations",
+      "nota": "Companies, public bodies and non-profits with an active CNPJ (tax ID) in the municipality. Excludes individual micro-entrepreneurs (MEI)."
     },
     {
       "var": "cempre_n_ocupados",
-      "label": "Employed persons",
-      "unidade": "People"
+      "label": "People employed by formal companies and organizations",
+      "unidade": "People",
+      "nota": "Employees plus partners and owners, on December 31. Formal jobs only: excludes informal work and MEI."
     },
     {
       "var": "cempre_n_ocupados_assalariados",
-      "label": "Employed paid persons",
-      "unidade": "People"
+      "label": "Employees of formal companies and organizations",
+      "unidade": "People",
+      "nota": "People with an employment contract (including civil servants), on December 31. Excludes partners and owners."
     },
     {
       "var": "cempre_salarios_remuneracoes",
-      "label": "Wages",
-      "unidade": "R$"
+      "label": "Wages paid by formal companies and organizations",
+      "unidade": "R$",
+      "nota": "Wages and other remuneration paid over the year by companies, public bodies and non-profits with a CNPJ in the municipality."
     }
   ],
   "year_inicio": 2006,
-  "year_final": 2020,
+  "year_final": 2024,
   "precos": {
     "indice": "INPC",
     "ano_base": 2025,
@@ -63,7 +71,12 @@
       "2017": 1.49676,
       "2018": 1.454956,
       "2019": 1.402318,
-      "2020": 1.353406
+      "2020": 1.353406,
+      "2021": 1.241769,
+      "2022": 1.134776,
+      "2023": 1.089569,
+      "2024": 1.048134
     }
-  }
+  },
+  "quebra_serie": 2022
 }
