@@ -274,9 +274,9 @@ dic_pt <- tibble::tribble(
   "Pessoas",
   "Pessoas com v\u00ednculo empregat\u00edcio (inclusive servidores p\u00fablicos), em 31 de dezembro. N\u00e3o inclui s\u00f3cios e propriet\u00e1rios.",
   "cempre_salarios_remuneracoes",
-  "Sal\u00e1rios pagos por empresas e organiza\u00e7\u00f5es formais",
+  "Massa salarial paga por empresas e organiza\u00e7\u00f5es formais",
   "R$",
-  "Sal\u00e1rios e outras remunera\u00e7\u00f5es pagos ao longo do ano por empresas, \u00f3rg\u00e3os p\u00fablicos e entidades com CNPJ no munic\u00edpio."
+  "Soma dos sal\u00e1rios e outras remunera\u00e7\u00f5es pagos ao longo do ano por empresas, \u00f3rg\u00e3os p\u00fablicos e entidades com CNPJ no munic\u00edpio."
 )
 
 dic_en <- tibble::tribble(
@@ -294,9 +294,9 @@ dic_en <- tibble::tribble(
   "People",
   "People with an employment contract (including civil servants), on December 31. Excludes partners and owners.",
   "cempre_salarios_remuneracoes",
-  "Wages paid by formal companies and organizations",
+  "Wage bill paid by formal companies and organizations",
   "R$",
-  "Wages and other remuneration paid over the year by companies, public bodies and non-profits with a CNPJ in the municipality."
+  "Sum of wages and other remuneration paid over the year by companies, public bodies and non-profits with a CNPJ in the municipality."
 )
 
 # As duas linguas e os dados tem de falar das mesmas variaveis.

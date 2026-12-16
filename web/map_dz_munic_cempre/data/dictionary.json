@@ -20,9 +20,9 @@
     },
     {
       "var": "cempre_salarios_remuneracoes",
-      "label": "Salários pagos por empresas e organizações formais",
+      "label": "Massa salarial paga por empresas e organizações formais",
       "unidade": "R$",
-      "nota": "Salários e outras remunerações pagos ao longo do ano por empresas, órgãos públicos e entidades com CNPJ no município."
+      "nota": "Soma dos salários e outras remunerações pagos ao longo do ano por empresas, órgãos públicos e entidades com CNPJ no município."
     }
   ],
   "en": [
@@ -46,9 +46,9 @@
     },
     {
       "var": "cempre_salarios_remuneracoes",
-      "label": "Wages paid by formal companies and organizations",
+      "label": "Wage bill paid by formal companies and organizations",
       "unidade": "R$",
-      "nota": "Wages and other remuneration paid over the year by companies, public bodies and non-profits with a CNPJ in the municipality."
+      "nota": "Sum of wages and other remuneration paid over the year by companies, public bodies and non-profits with a CNPJ in the municipality."
     }
   ],
   "year_inicio": 2006,

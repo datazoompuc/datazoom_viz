@@ -49,8 +49,9 @@
       label_load_error: "Não foi possível carregar os dados.",
       label_retry: "Tentar novamente",
       dumbbell_note: (n) => `${n} município(s) sem dado em um dos dois anos selecionados`,
-      dumbbell_quebra: (ano) => `Os dois anos estão em séries diferentes do IBGE (nova série a partir de ${ano}): a diferença mistura a mudança de metodologia com a mudança real.`,
-      nota_quebra: (ano) => `Nova série do IBGE a partir de ${ano}: não compare com os anos anteriores.`,
+      dumbbell_quebra: (ano) => `Os dois anos estão de lados diferentes da mudança metodológica do IBGE em ${ano}: a diferença mistura essa mudança com a variação real.`,
+      nota_quebra: (ano) => `Mudança metodológica do IBGE a partir de ${ano}: não comparar com os anos anteriores.`,
+      unidade_mil: (u) => `${u} mil`,
       medida_hint_sem_pop: (ano) => `O IBGE não publicou população de ${ano}: o mapa fica sem dado neste ano.`,
       medida_hint_sem_pib: (ano) => `O PIB municipal de ${ano} ainda não foi publicado pelo IBGE: o mapa fica sem dado neste ano.`,
       fonte: "Fonte: IBGE, CEMPRE",
@@ -93,8 +94,9 @@
       label_load_error: "Could not load the data.",
       label_retry: "Try again",
       dumbbell_note: (n) => `${n} municipalit${n === 1 ? "y" : "ies"} missing data in one of the selected years`,
-      dumbbell_quebra: (ano) => `The two years belong to different IBGE series (new series from ${ano}): the difference mixes a change in method with real change.`,
-      nota_quebra: (ano) => `New IBGE series from ${ano}: don't compare with earlier years.`,
+      dumbbell_quebra: (ano) => `The two years fall on different sides of IBGE's methodological change in ${ano}: the difference mixes that change with real variation.`,
+      nota_quebra: (ano) => `IBGE methodological change from ${ano}: do not compare with earlier years.`,
+      unidade_mil: (u) => `${u} thousand`,
       medida_hint_sem_pop: (ano) => `IBGE published no population for ${ano}: the map has no data this year.`,
       medida_hint_sem_pib: (ano) => `IBGE has not yet published municipal GDP for ${ano}: the map has no data this year.`,
       fonte: "Source: IBGE, CEMPRE",
@@ -339,6 +341,17 @@
     return ehMonetaria(varName) ? 1 : HABITANTES_CONTAGEM;
   }
 
+  // Escala so de EXIBICAO: a massa salarial no Total aparece em R$ mil, porque
+  // em R$ a legenda chegava a "1.300.000.000 - 41.907.607.207" (Manaus, em R$
+  // de 2025). Os dados continuam em R$ no attributes.json, que e a unidade unica
+  // que o export garante (ver export_cempre_mapa.R), e por habitante e % do PIB
+  // ficam como estao: R$ por pessoa ja tem tamanho de leitura, e % nao tem
+  // unidade monetaria. Divide-se aqui, no fim do calculo, e unidadeDe() poe o
+  // "mil" no rotulo: os dois usam esta funcao, entao nao tem como discordar.
+  function escalaExibicao(varName) {
+    return ehMonetaria(varName) && state.medida === "abs" ? 1000 : 1;
+  }
+
   // ?medida=pc era o "por habitante" de antes da troca. Link salvo com ele
   // cai na medida nova, em vez de voltar calado para o total.
   const MEDIDA_ANTIGA = { pc: "hab" };
@@ -417,7 +430,7 @@
     // denominador ficam os dois em R$ correntes.
     const f = fatorDe(row.ano, varName);
     if (f === null) return null;
-    if (state.medida === "abs") return v * f;
+    if (state.medida === "abs") return (v * f) / escalaExibicao(varName);
     const d = denominadorDe(row, state.medida);
     if (!d) return null;
     return state.medida === "pib" ? (v / d) * 100 : ((v * f) / d) * porHabitantes(varName);
@@ -428,9 +441,11 @@
   // "Pessoas por 100 mil habitantes", "% do PIB".
   function unidadeDe(varMeta, t) {
     if (state.medida === "pib") return t.unidade_pib;
+    // "mil" antes do ano-base: "R$ mil de 2025", e nao "R$ de 2025 mil".
+    const moeda = escalaExibicao(varMeta.var) === 1000 ? t.unidade_mil(varMeta.unidade) : varMeta.unidade;
     const base = precosEfetivos(varMeta.var) === "real"
-      ? t.unidade_real(varMeta.unidade, dictionary.precos.ano_base)
-      : varMeta.unidade;
+      ? t.unidade_real(moeda, dictionary.precos.ano_base)
+      : moeda;
     if (state.medida !== "hab") return base;
     return ehMonetaria(varMeta.var) ? t.unidade_hab_monetaria(base) : t.unidade_hab(base);
   }
@@ -1731,7 +1746,7 @@
       let value = null;
       const f = fatorDe(y, varName);
       if (has && f !== null) {
-        value = state.medida === "abs" ? num * f
+        value = state.medida === "abs" ? (num * f) / escalaExibicao(varName)
               : state.medida === "pib" ? (num / den) * 100
               : ((num * f) / den) * porHabitantes(varName);
       }
