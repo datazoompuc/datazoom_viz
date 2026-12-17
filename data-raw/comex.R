@@ -117,7 +117,10 @@ baixar_ano <- function(a, tentativas = 5) {
 # - Se nao houver dado novo (mesmo ano e mes): encerra o script sem reprocessar.
 # - Se houver dado novo ou base inexistente: prossegue com a atualizacao.
 arquivo_base_destino <- "data/comex_exp_munic_base.rds"
-if (file.exists(arquivo_base_destino)) {
+# TRUE refaz tudo mesmo sem dado novo (uso: testes e mudanca no tratamento).
+# No workflow, a variavel de ambiente COMEX_FORCAR=true liga isso.
+forcar_atualizacao <- identical(tolower(Sys.getenv("COMEX_FORCAR")), "true")
+if (file.exists(arquivo_base_destino) && !forcar_atualizacao) {
   message("Verificando se ha novos dados do COMEX para o ano ", ano_final, "...")
   amostra_ano_recente <- baixar_ano(ano_final)
 
