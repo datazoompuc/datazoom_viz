@@ -61,6 +61,39 @@ jobs:
           Rscript -e "remotes::install_github('datazoompuc/datazoom.amazonia', upgrade = 'never')"
           Rscript -e "pk <- c('tidyverse','jsonlite','sf','withr','stringi','magrittr','datazoom.amazonia'); falta <- pk[!sapply(pk, requireNamespace, quietly = TRUE)]; if (length(falta)) stop('Pacote(s) nao instalado(s): ', paste(falta, collapse = ', '))"
 
+      - name: Completar a cadeia de certificados do MDIC
+        # O servidor do MDIC nao envia o certificado intermediario e o Linux do robo nao
+        # o busca sozinho (o Mac busca), entao o curl falha com "unable to get local issuer
+        # certificate". Aqui baixamos os certificados que faltam (pelo endereco que o proprio
+        # certificado indica) e os confiamos so dentro desta maquina temporaria.
+        # A verificacao de certificado continua ligada.
+        run: |
+          host=balanca.mdic.gov.br
+          d=$(mktemp -d)
+          openssl s_client -connect "$host:443" -servername "$host" -showcerts </dev/null 2>/dev/null \
+            | awk -v d="$d" '/BEGIN CERTIFICATE/{n++} n{print > (d "/srv" n ".pem")} /END CERTIFICATE/{}' 
+          atual="$d/srv$(ls $d | grep -c '^srv')".pem
+          echo "Certificados enviados pelo servidor: $(ls $d | grep -c '^srv')"
+          openssl x509 -in "$atual" -noout -subject -issuer || true
+          i=0
+          while [ $i -lt 5 ]; do
+            i=$((i+1))
+            sub=$(openssl x509 -in "$atual" -noout -subject | sed 's/^subject= *//')
+            emi=$(openssl x509 -in "$atual" -noout -issuer | sed 's/^issuer= *//')
+            [ "$sub" = "$emi" ] && { echo "Chegou na raiz."; break; }
+            url=$(openssl x509 -in "$atual" -noout -text | grep -A1 "CA Issuers" | grep -o 'http[^ ]*' | head -n 1)
+            [ -z "$url" ] && { echo "Certificado sem endereco do emissor: parando."; break; }
+            echo "Baixando emissor: $url"
+            curl -fsSL "$url" -o "$d/em$i.raw"
+            if openssl x509 -inform DER -in "$d/em$i.raw" -out "$d/em$i.pem" 2>/dev/null; then :; else cp "$d/em$i.raw" "$d/em$i.pem"; fi
+            sudo cp "$d/em$i.pem" "/usr/local/share/ca-certificates/mdic-$i.crt"
+            atual="$d/em$i.pem"
+            openssl x509 -in "$atual" -noout -subject -issuer || true
+          done
+          sudo update-ca-certificates
+          echo "Teste de conexao com o MDIC:"
+          curl -sS -I -m 60 "https://$host/" | head -n 3 || echo "AVISO: ainda nao conseguiu verificar o certificado do MDIC"
+
       - name: Atualizar a base (comex.R decide se ha mes novo)
         env:
           COMEX_FORCAR: ${{ inputs.forcar || github.event_name == 'push' }}
