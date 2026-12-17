@@ -14,7 +14,11 @@ source("data-raw/comex.R")
 
 O script possui checagem automática integrada: antes de iniciar o reprocessamento de todos os anos, ele baixa a amostra do ano mais recente via `datazoom.amazonia::load_br_trade(dataset = "export_mun", time_period = ano_final)` e compara o último mês e ano disponíveis com os registrados na base local `data/comex_exp_munic_base.rds`. Se os dados forem iguais (sem novos meses ou anos na fonte oficial), o script encerra imediatamente com status 0 sem baixar a série histórica novamente. Havendo dado novo ou caso a base local não exista, o processamento completo de todos os anos prossegue normalmente.
 
-Além da execução manual, a verificação e atualização é executada automaticamente todo dia 8 de cada mês às 09:00 UTC (06:00 BRT) via GitHub Actions (`.github/workflows/check-comex-updates.yml`).
+Além da execução manual, a verificação e a atualização rodam automaticamente todo dia 8 de cada mês, às 09:00 UTC (06:00 BRT), no GitHub Actions (`.github/workflows/atualiza-comex.yml`, "Atualiza COMEX"). O robô roda este script e, se a base mudou, roda também `web/_export/export_comex_exp_municipio.R` e **abre um PR** com a base e os JSON do app (`web/comex_exp_municipio/data/`), para revisão antes do merge; se o MDIC não publicou mês novo, ele não faz nada. O robô avisa no Slack quando abre o PR.
+
+Para rodar o robô na mão: aba Actions → "Atualiza COMEX" → Run workflow (a partir da `main`). A opção `forcar` refaz tudo mesmo sem mês novo e `abrir_pr` abre o PR. Fora do Actions, a variável de ambiente `COMEX_FORCAR=true` tem o mesmo efeito de forçar.
+
+Como o servidor do MDIC não envia o certificado intermediário, o workflow tem um passo que completa a cadeia de certificados antes de baixar (o Mac faz isso sozinho; o Linux do robô não). A verificação de certificado continua ligada.
 
 O último ano vem do `available_time` do manifest do `datazoom.amazonia` (`ano_inicial` é o único parâmetro; use `ano_final_manual` para forçar outro).
 

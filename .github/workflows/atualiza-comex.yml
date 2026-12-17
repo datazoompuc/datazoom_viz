@@ -8,14 +8,6 @@ name: Atualiza COMEX
 # sem reprocessar e este workflow para por ai (nao ha PR).
 
 on:
-  # TEMPORARIO (so para testar na branch; apagar antes de mergear): roda sozinho,
-  # forcando a atualizacao, quando estes arquivos mudam na branch comex-atualizacao-automatica.
-  push:
-    branches: [comex-atualizacao-automatica]
-    paths:
-      - '.github/workflows/atualiza-comex.yml'
-      - 'data-raw/comex.R'
-      - 'web/_export/export_comex_exp_municipio.R'
   # todo dia 8, as 09:00 UTC (06:00 de Brasilia): checa e, se houver mes novo, atualiza
   schedule:
     - cron: '0 9 8 * *'
@@ -96,7 +88,7 @@ jobs:
 
       - name: Atualizar a base (comex.R decide se ha mes novo)
         env:
-          COMEX_FORCAR: ${{ inputs.forcar || github.event_name == 'push' }}
+          COMEX_FORCAR: ${{ inputs.forcar }}
         run: Rscript data-raw/comex.R
 
       - name: Ver se a base mudou
@@ -125,7 +117,7 @@ jobs:
 
       - name: Abrir PR com a base e os JSON novos
         id: pr
-        if: ${{ steps.mudou.outputs.mudou == 'true' && (inputs.abrir_pr || github.event_name == 'schedule' || github.event_name == 'push') }}
+        if: ${{ steps.mudou.outputs.mudou == 'true' && (inputs.abrir_pr || github.event_name == 'schedule') }}
         continue-on-error: true   # se o repositorio nao permitir PRs do Actions, os arquivos ficam no artefato
         uses: peter-evans/create-pull-request@v7
         with:
