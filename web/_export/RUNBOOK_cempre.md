@@ -37,10 +37,17 @@ Rscript web/_export/export_cempre_mapa.R
 ```
 
 Lê:
-- `data/cempre_municipality_dza.rds` — os atributos (as 4 variáveis por município e ano)
+- `data/cempre_municipality_dza.rds` — os atributos (as 4 variáveis por município e
+  ano; script `data-raw/cempre_municipality.R`)
 - `global/munic_shapefile.rds` — polígonos dos municípios
 - `global/states_boundary.rds` — fronteiras estaduais
 - `global/legal_amazon_boundary.rds` — contorno da Amazônia Legal
+- `data/population.rds` e `data/pibmunic.rds` — os denominadores da medida
+  pela população (por 100 mil habitantes nas contagens, por habitante nos
+  salários) e de "% do PIB" (scripts `data-raw/population.R` e
+  `data-raw/pibmunic.R`)
+- `data/inpc.rds` — o INPC mensal, para os salários em valores reais (script
+  `data-raw/inpc.R`)
 
 Escreve em `web/map_dz_munic_cempre/data/`:
 `attributes.json`, `dictionary.json`, `municipalities.geojson`,
@@ -50,6 +57,45 @@ quase tudo geometria).
 Se terminar com erro de arquivo não encontrado, é porque o `.rds` do CEMPRE não
 foi gerado ainda — veja `config/dataset_registry.csv` para o script que o
 constrói.
+
+### Antes do export: as bases
+
+A cada atualização, nesta ordem, na raiz do repositório:
+
+```r
+source("data-raw/cempre_municipality.R")  # CEMPRE: para sem baixar nada se não houver ano novo
+source("data-raw/inpc.R")                 # INPC, para os salários reais
+```
+
+A população e o PIB municipal têm scripts próprios (`data-raw/population.R` e
+`data-raw/pibmunic.R`): rode-os também se o IBGE tiver publicado dado novo.
+
+**Os anos do app saem da base do CEMPRE** (hoje, 2006-2024). O slider, o ano
+de abertura e os fatores de preço acompanham; não há ano fixo no export.
+
+**Quebra de série em 2022.** O IBGE encerrou a tabela 6449 em 2021 e publica
+2022 em diante na 9418, com outra metodologia, e as duas não são comparáveis
+(ver `data-raw/README_cempre_data.md`). O export lê a coluna `tabela_sidra` da
+base e grava o primeiro ano da série nova em `dictionary.json`
+(`quebra_serie`). Com isso o app interrompe a sparkline nesse ponto, escreve
+uma nota embaixo do slider, abre o "Comparar anos" dentro da série antiga e
+avisa quando os dois anos ficam de lados diferentes da quebra.
+
+**Salários reais.** Saem em R$ do último ano com os 12 meses do INPC (hoje,
+"R$ de 2025"). Esse ano avança sozinho: rodar o INPC e o export de novo em
+2027 passa o app para R$ de 2026, e o rótulo do app acompanha, porque vem do
+`dictionary.json`. Para travar um ano, ver `ano_base_precos` no export. O
+export para com erro se faltar o INPC de algum ano do CEMPRE. O porquê do
+INPC, e não do IPCA, está em `data-raw/README_inpc_data.md`.
+
+**Denominadores que faltam.** A população de 2023 não existe no IBGE: o export
+a preenche com a média geométrica de 2022 e 2024, município a município. O PIB
+municipal sai uns dois anos depois do CEMPRE (o de 2024 foi adiado para 2027):
+nesses anos, "% do PIB" fica sem dado e o app diz por quê embaixo dos botões.
+
+**Rótulos.** O rótulo, a unidade e a nota de cada variável ficam no próprio
+export (`dic_pt` e `dic_en`), e não mais em `data/dz_munic_dic.csv`, que é dos
+apps Shiny. É ali que se muda o texto que aparece no app.
 
 ### A paleta não é regerada aqui
 
@@ -79,7 +125,8 @@ E abrir <http://localhost:8000>. Não adianta abrir o `index.html` com dois
 cliques: o navegador bloqueia a leitura dos JSON em `file://`.
 
 Vale conferir: o mapa colore, o slider de ano anda, o "Comparar anos" abre o
-gráfico de dumbbell, e "Salvar imagem" baixa um PNG.
+gráfico de dumbbell, e "Salvar imagem" baixa um PNG. Em "Salários", o
+alternador "Nominais / Reais" deve mudar a legenda de "R$" para "R$ de <ano>".
 
 ### 3b. O ano novo apareceu?
 
@@ -156,6 +203,8 @@ fora do ar, o mapa não abre. Não há fallback local hoje.
 | `.rds` de origem | JSON gerado |
 |---|---|
 | `data/cempre_municipality_dza.rds` | `attributes.json`, `dictionary.json` |
+| `data/population.rds`, `data/pibmunic.rds` | `attributes.json` (colunas `populacao` e `pib`) |
+| `data/inpc.rds` | `dictionary.json` (`precos`: índice, ano-base e fator de cada ano) |
 | `global/munic_shapefile.rds` | `municipalities.geojson` |
 | `global/states_boundary.rds` | `states_boundary.geojson` |
 | `global/legal_amazon_boundary.rds` | `legal_amazon_boundary.geojson` |
