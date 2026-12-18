@@ -14,7 +14,11 @@ source("data-raw/comex.R")
 
 O script possui checagem automática integrada: antes de iniciar o reprocessamento de todos os anos, ele baixa a amostra do ano mais recente via `datazoom.amazonia::load_br_trade(dataset = "export_mun", time_period = ano_final)` e compara o último mês e ano disponíveis com os registrados na base local `data/comex_exp_munic_base.rds`. Se os dados forem iguais (sem novos meses ou anos na fonte oficial), o script encerra imediatamente com status 0 sem baixar a série histórica novamente. Havendo dado novo ou caso a base local não exista, o processamento completo de todos os anos prossegue normalmente.
 
-Além da execução manual, a verificação e atualização é executada automaticamente todo dia 8 de cada mês às 09:00 UTC (06:00 BRT) via GitHub Actions (`.github/workflows/check-comex-updates.yml`).
+Além da execução manual, a verificação e a atualização rodam automaticamente nos dias 7, 9, 12 e 15 de cada mês, às 09:00 UTC (06:00 BRT), no GitHub Actions (o MDIC publica os dados consolidados do mês por volta do dia 6 a 7) (`.github/workflows/atualiza-comex.yml`, "Atualiza COMEX"). O robô roda este script e, se a base mudou, roda também `web/_export/export_comex_exp_municipio.R` e **abre um PR** com a base e os JSON do app (`web/comex_exp_municipio/data/`), para revisão antes do merge; se o MDIC não publicou mês novo, ele não faz nada. O robô avisa no Slack quando abre o PR e também quando a rodada agendada falha (nesse caso abre uma issue). O merge do PR dispara o `deploy-pages.yml`, que atualiza o app.
+
+Para rodar o robô na mão: aba Actions → "Atualiza COMEX" → Run workflow (a partir da `main`). A opção `forcar` refaz tudo mesmo sem mês novo e `abrir_pr` abre o PR. Fora do Actions, a variável de ambiente `COMEX_FORCAR=true` tem o mesmo efeito de forçar.
+
+O servidor do MDIC não envia o certificado intermediário (SERPRO). Windows e Mac completam a cadeia sozinhos; o Linux do GitHub Actions não. Por isso o `comex.R` testa a conexão uma vez e, se falhar por certificado, usa a cadeia que vem no `datazoom.amazonia` (`inst/extdata/tls/balanca-serpro-chain.pem`, PR #363). A verificação de certificado continua ligada.
 
 O último ano vem do `available_time` do manifest do `datazoom.amazonia` (`ano_inicial` é o único parâmetro; use `ano_final_manual` para forçar outro).
 

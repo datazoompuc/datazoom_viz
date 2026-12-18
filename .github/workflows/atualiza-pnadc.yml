@@ -8,7 +8,7 @@ name: Atualiza PNADC
 on:
   # checa se o IBGE mudou algo e, se mudou, baixa tudo e abre PR
   schedule:
-    - cron: '0 12 10-28 2,4,5,8,11 *' # 09:00 de Brasília, diariamente nos dias 10 a 28 de fev, abr, mai, ago e nov (divulgação da PNADC)
+    - cron: '0 12 12,14,16,18,20,22 2,5,8,11 *' # 09:00 de Brasília, em alguns dias de fev, mai, ago e nov (a PNADC trimestral sai por volta do dia 14 a 20; em 2026: 20/02, 14/05, 14/08)
   workflow_dispatch:
     inputs:
       anos:
@@ -27,6 +27,7 @@ on:
 permissions:
   contents: write
   pull-requests: write
+  issues: write
 
 jobs:
   checa:
@@ -260,3 +261,38 @@ jobs:
             data/ibge_pnadc_atividades_base.rds
             data/ibge_pnadc_ocupacoes_base.rds
             data/ibge_pnadc_fonte.csv
+
+  avisa-falha:
+    name: Avisar que a atualização falhou
+    needs: [checa, matriz, processa, junta]
+    if: ${{ always() && github.event_name == 'schedule' && contains(needs.*.result, 'failure') }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Abrir issue quando falhar
+        if: true
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const titulo = 'Falha na atualização automática: Atualiza PNADC';
+            const url = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+            const corpo = `O workflow "Atualiza PNADC" falhou na rodada agendada.\n\nVeja o que deu errado: ${url}`;
+            const abertas = await github.paginate(github.rest.issues.listForRepo, {
+              ...context.repo, state: 'open', per_page: 100,
+            });
+            const ja = abertas.find(i => i.title === titulo && !i.pull_request);
+            if (ja) {
+              await github.rest.issues.createComment({ ...context.repo, issue_number: ja.number, body: corpo });
+            } else {
+              await github.rest.issues.create({ ...context.repo, title: titulo, body: corpo });
+            }
+
+      - name: Avisar no Slack que falhou
+        if: true
+        uses: slackapi/slack-github-action@v2.1.0
+        with:
+          webhook: ${{ secrets.SLACK_WEBHOOK_URL }}
+          webhook-type: incoming-webhook
+          payload: |
+            {
+              "text": ":x: *Atualiza PNADC falhou*\n\nA rodada agendada deu erro. Detalhes: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+            }

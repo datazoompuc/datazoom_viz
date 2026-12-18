@@ -1,0 +1,144 @@
+name: Atualiza COMEX
+
+# Atualiza a base do COMEX (data/comex_exp_munic_base.rds) e os JSON do app web
+# (web/comex_exp_municipio/data/) e abre um PR com tudo junto.
+#
+# A checagem de novidade e feita DENTRO de data-raw/comex.R: ele baixa so o ano mais
+# recente e compara o ultimo mes com a base salva. Se for igual, o script termina
+# sem reprocessar e este workflow para por ai (nao ha PR).
+
+on:
+  # dias 7, 9, 12 e 15, as 09:00 UTC (06:00 de Brasilia). O MDIC publica os dados consolidados
+  # do mes por volta do dia 6 a 7; como o comex.R sai sem fazer nada quando nao ha mes novo,
+  # rodar em alguns dias da janela e barato e cobre atrasos.
+  schedule:
+    - cron: '0 9 7,9,12,15 * *'
+  workflow_dispatch:
+    inputs:
+      forcar:
+        description: 'Refazer tudo mesmo que o MDIC nao tenha publicado mes novo'
+        type: boolean
+        default: false
+      abrir_pr:
+        description: 'Abrir PR com a base e os JSON novos'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+jobs:
+  atualiza:
+    name: Atualizar COMEX e JSON do app
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true   # pacotes ja compilados
+
+      - name: Dependencias do sistema
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential libssl-dev libcurl4-openssl-dev libxml2-dev \
+            libgdal-dev libgeos-dev libproj-dev libudunits2-dev \
+            libfontconfig1-dev libharfbuzz-dev libfribidi-dev libfreetype6-dev libpng-dev libtiff5-dev libjpeg-dev
+
+      - name: Instalar pacotes R
+        env:
+          GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}   # sem isso o remotes usa uma chave embutida invalida (erro 401)
+        run: |
+          Rscript -e "install.packages(c('remotes','tidyverse','jsonlite','sf','withr','stringi','magrittr'))"
+          Rscript -e "remotes::install_github('datazoompuc/datazoom.amazonia', upgrade = 'never')"
+          Rscript -e "pk <- c('tidyverse','jsonlite','sf','withr','stringi','magrittr','datazoom.amazonia'); falta <- pk[!sapply(pk, requireNamespace, quietly = TRUE)]; if (length(falta)) stop('Pacote(s) nao instalado(s): ', paste(falta, collapse = ', '))"
+
+      - name: Atualizar a base (comex.R decide se ha mes novo)
+        env:
+          COMEX_FORCAR: ${{ inputs.forcar }}
+        run: Rscript data-raw/comex.R
+
+      - name: Ver se a base mudou
+        id: mudou
+        run: |
+          if [ -n "$(git status --porcelain data/comex_exp_munic_base.rds)" ]; then
+            echo "mudou=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "mudou=false" >> "$GITHUB_OUTPUT"
+            echo "Nenhum dado novo no COMEX: nada a fazer."
+          fi
+
+      - name: Gerar os JSON do app web
+        if: ${{ steps.mudou.outputs.mudou == 'true' }}
+        run: Rscript web/_export/export_comex_exp_municipio.R
+
+      - name: Guardar a base e os JSON (para conferir)
+        if: ${{ steps.mudou.outputs.mudou == 'true' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: comex-base-e-json
+          path: |
+            data/comex_exp_munic_base.rds
+            web/comex_exp_municipio/data
+          retention-days: 14
+
+      - name: Abrir PR com a base e os JSON novos
+        id: pr
+        if: ${{ steps.mudou.outputs.mudou == 'true' && (inputs.abrir_pr || github.event_name == 'schedule') }}
+        continue-on-error: true   # se o repositorio nao permitir PRs do Actions, os arquivos ficam no artefato
+        uses: peter-evans/create-pull-request@v7
+        with:
+          branch: comex/atualizacao-automatica
+          commit-message: "atualiza a base do COMEX e os JSON do app (automatico)"
+          title: "Atualização automática do COMEX"
+          body: |
+            Base do COMEX e JSON do app web regerados pelo workflow "Atualiza COMEX".
+
+            Arquivos: `data/comex_exp_munic_base.rds` e `web/comex_exp_municipio/data/`.
+            Antes de mergear, confira em `web/comex_exp_municipio/data/dictionary.json` o intervalo de anos e `anos_parciais`.
+          add-paths: |
+            data/comex_exp_munic_base.rds
+            web/comex_exp_municipio/data
+
+      - name: Avisar no Slack que o COMEX foi atualizado
+        if: ${{ steps.pr.outputs.pull-request-url != '' && github.event_name == 'schedule' }}
+        uses: slackapi/slack-github-action@v2.1.0
+        with:
+          webhook: ${{ secrets.SLACK_WEBHOOK_URL }}
+          webhook-type: incoming-webhook
+          payload: |
+            {
+              "text": ":globe_with_meridians: *COMEX atualizado*\n\nO MDIC publicou dados novos. A base e os JSON do app foram regerados e o PR está aberto para revisão: ${{ steps.pr.outputs.pull-request-url }}"
+            }
+
+      - name: Abrir issue quando falhar
+        if: ${{ failure() && github.event_name == 'schedule' }}
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const titulo = 'Falha na atualização automática: Atualiza COMEX';
+            const url = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+            const corpo = `O workflow "Atualiza COMEX" falhou na rodada agendada.\n\nVeja o que deu errado: ${url}`;
+            const abertas = await github.paginate(github.rest.issues.listForRepo, {
+              ...context.repo, state: 'open', per_page: 100,
+            });
+            const ja = abertas.find(i => i.title === titulo && !i.pull_request);
+            if (ja) {
+              await github.rest.issues.createComment({ ...context.repo, issue_number: ja.number, body: corpo });
+            } else {
+              await github.rest.issues.create({ ...context.repo, title: titulo, body: corpo });
+            }
+
+      - name: Avisar no Slack que falhou
+        if: ${{ failure() && github.event_name == 'schedule' }}
+        uses: slackapi/slack-github-action@v2.1.0
+        with:
+          webhook: ${{ secrets.SLACK_WEBHOOK_URL }}
+          webhook-type: incoming-webhook
+          payload: |
+            {
+              "text": ":x: *Atualiza COMEX falhou*\n\nA rodada agendada deu erro. Detalhes: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+            }

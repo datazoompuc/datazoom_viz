@@ -104,8 +104,30 @@ Antes do download pesado, baixe algo barato, compare com a base salva e pare se 
   salva. Igual: `quit(status = 0)` sem reprocessar.
 - Sempre com `forcar_atualizacao <- TRUE` (ou equivalente) no topo, para refazer sem
   diferença (por exemplo, depois de mudar o tratamento).
-- A checagem roda no próprio script; o workflow (`.github/workflows/check-<fonte>-updates.yml`,
-  como o do COMEX, mensal) só executa o script e commita o `.rds` se ele mudou.
+- A checagem roda no próprio script; o workflow só o executa (veja "Workflow de atualização
+  automática" abaixo: ele abre PR, não commita direto na `main`).
+
+## Workflow de atualização automática (procedimento)
+
+Toda base cuja fonte muda precisa de um workflow `.github/workflows/atualiza-<fonte>.yml`,
+nos moldes de `atualiza-pnadc.yml` e `atualiza-comex.yml`. Esse é o procedimento:
+
+1. **Agenda só nos dias plausíveis.** Veja o calendário de divulgação da fonte e rode em
+   alguns dias da janela em que ela costuma publicar, não todo dia (ex.: COMEX nos dias 7,
+   9, 12 e 15; PNADC em alguns dias de fev, mai, ago e nov). Como o script sai sem fazer
+   nada quando não há dado novo, rodar mais de uma vez na janela é barato e cobre atrasos.
+   Deixe também `workflow_dispatch`, com as opções `forcar` e `abrir_pr`.
+2. **Roda o script de `data-raw/` e, se a base mudou, o export do app web** (`web/_export/`),
+   no mesmo workflow.
+3. **Abre PR** com a base e os JSON (`peter-evans/create-pull-request`). Nunca commita
+   direto na `main`: alguém revisa antes. O merge do PR dispara o `deploy-pages.yml`
+   (push na `main` mexendo em `web/`), que atualiza o app.
+4. **Avisa no Slack** (`SLACK_WEBHOOK_URL`) quando abre o PR com dado novo **e também quando
+   o workflow falha** (rodada agendada).
+5. **Na falha, abre uma issue** no repositório (ou comenta na issue que já estiver aberta,
+   para não abrir uma por dia), com o link da execução.
+6. **Download pelo pacote**, como na seção 0. Se um download falhar por motivo da fonte
+   (certificado, link), o conserto vai no pacote ou no script, não num passo avulso do workflow.
 
 ## 3. Formato da base central
 
@@ -197,6 +219,7 @@ O README descreve o script **atual**: ao mudar o script, atualize o README no me
 - [ ] Download pelo `load_*()` do pacote, não direto da fonte (exceção justificada no README)
 - [ ] Anos do manifest (`dataset_meta` + `parse_years`), com `ano_inicial` e `ano_final_manual`
 - [ ] Link fixo ou link que muda? Checagem de atualização só no primeiro caso
+- [ ] Workflow `atualiza-<fonte>.yml` seguindo o procedimento (dias plausíveis, PR, Slack e issue na falha)
 - [ ] Base longa única, chave definida, rótulos PT/EN juntados, sem auxiliares desnecessários
 - [ ] Brasil inteiro + `amazonia_legal` (ou recorte justificado)
 - [ ] Repetição de consultas e cache por ano em `tempdir()`
