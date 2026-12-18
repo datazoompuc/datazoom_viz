@@ -8,9 +8,11 @@ name: Atualiza COMEX
 # sem reprocessar e este workflow para por ai (nao ha PR).
 
 on:
-  # todo dia 8, as 09:00 UTC (06:00 de Brasilia): checa e, se houver mes novo, atualiza
+  # dias 7, 9, 12 e 15, as 09:00 UTC (06:00 de Brasilia). O MDIC publica os dados consolidados
+  # do mes por volta do dia 6 a 7; como o comex.R sai sem fazer nada quando nao ha mes novo,
+  # rodar em alguns dias da janela e barato e cobre atrasos.
   schedule:
-    - cron: '0 9 8 * *'
+    - cron: '0 9 7,9,12,15 * *'
   workflow_dispatch:
     inputs:
       forcar:
@@ -25,6 +27,7 @@ on:
 permissions:
   contents: write
   pull-requests: write
+  issues: write
 
 jobs:
   atualiza:
@@ -52,39 +55,6 @@ jobs:
           Rscript -e "install.packages(c('remotes','tidyverse','jsonlite','sf','withr','stringi','magrittr'))"
           Rscript -e "remotes::install_github('datazoompuc/datazoom.amazonia', upgrade = 'never')"
           Rscript -e "pk <- c('tidyverse','jsonlite','sf','withr','stringi','magrittr','datazoom.amazonia'); falta <- pk[!sapply(pk, requireNamespace, quietly = TRUE)]; if (length(falta)) stop('Pacote(s) nao instalado(s): ', paste(falta, collapse = ', '))"
-
-      - name: Completar a cadeia de certificados do MDIC
-        # O servidor do MDIC nao envia o certificado intermediario e o Linux do robo nao
-        # o busca sozinho (o Mac busca), entao o curl falha com "unable to get local issuer
-        # certificate". Aqui baixamos os certificados que faltam (pelo endereco que o proprio
-        # certificado indica) e os confiamos so dentro desta maquina temporaria.
-        # A verificacao de certificado continua ligada.
-        run: |
-          host=balanca.mdic.gov.br
-          d=$(mktemp -d)
-          openssl s_client -connect "$host:443" -servername "$host" -showcerts </dev/null 2>/dev/null \
-            | awk -v d="$d" '/BEGIN CERTIFICATE/{n++} n{print > (d "/srv" n ".pem")} /END CERTIFICATE/{}' 
-          atual="$d/srv$(ls $d | grep -c '^srv')".pem
-          echo "Certificados enviados pelo servidor: $(ls $d | grep -c '^srv')"
-          openssl x509 -in "$atual" -noout -subject -issuer || true
-          i=0
-          while [ $i -lt 5 ]; do
-            i=$((i+1))
-            sub=$(openssl x509 -in "$atual" -noout -subject | sed 's/^subject= *//')
-            emi=$(openssl x509 -in "$atual" -noout -issuer | sed 's/^issuer= *//')
-            [ "$sub" = "$emi" ] && { echo "Chegou na raiz."; break; }
-            url=$(openssl x509 -in "$atual" -noout -text | grep -A1 "CA Issuers" | grep -o 'http[^ ]*' | head -n 1)
-            [ -z "$url" ] && { echo "Certificado sem endereco do emissor: parando."; break; }
-            echo "Baixando emissor: $url"
-            curl -fsSL "$url" -o "$d/em$i.raw"
-            if openssl x509 -inform DER -in "$d/em$i.raw" -out "$d/em$i.pem" 2>/dev/null; then :; else cp "$d/em$i.raw" "$d/em$i.pem"; fi
-            sudo cp "$d/em$i.pem" "/usr/local/share/ca-certificates/mdic-$i.crt"
-            atual="$d/em$i.pem"
-            openssl x509 -in "$atual" -noout -subject -issuer || true
-          done
-          sudo update-ca-certificates
-          echo "Teste de conexao com o MDIC:"
-          curl -sS -I -m 60 "https://$host/" | head -n 3 || echo "AVISO: ainda nao conseguiu verificar o certificado do MDIC"
 
       - name: Atualizar a base (comex.R decide se ha mes novo)
         env:
@@ -142,4 +112,33 @@ jobs:
           payload: |
             {
               "text": ":globe_with_meridians: *COMEX atualizado*\n\nO MDIC publicou dados novos. A base e os JSON do app foram regerados e o PR está aberto para revisão: ${{ steps.pr.outputs.pull-request-url }}"
+            }
+
+      - name: Abrir issue quando falhar
+        if: ${{ failure() && github.event_name == 'schedule' }}
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const titulo = 'Falha na atualização automática: Atualiza COMEX';
+            const url = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+            const corpo = `O workflow "Atualiza COMEX" falhou na rodada agendada.\n\nVeja o que deu errado: ${url}`;
+            const abertas = await github.paginate(github.rest.issues.listForRepo, {
+              ...context.repo, state: 'open', per_page: 100,
+            });
+            const ja = abertas.find(i => i.title === titulo && !i.pull_request);
+            if (ja) {
+              await github.rest.issues.createComment({ ...context.repo, issue_number: ja.number, body: corpo });
+            } else {
+              await github.rest.issues.create({ ...context.repo, title: titulo, body: corpo });
+            }
+
+      - name: Avisar no Slack que falhou
+        if: ${{ failure() && github.event_name == 'schedule' }}
+        uses: slackapi/slack-github-action@v2.1.0
+        with:
+          webhook: ${{ secrets.SLACK_WEBHOOK_URL }}
+          webhook-type: incoming-webhook
+          payload: |
+            {
+              "text": ":x: *Atualiza COMEX falhou*\n\nA rodada agendada deu erro. Detalhes: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
             }

@@ -50,12 +50,31 @@ options(timeout = max(1200, getOption("timeout")))
 # ----------------------------------------------------------------
 # O servidor do MDIC (balanca.mdic.gov.br) derruba conexões ao acaso em arquivos
 # grandes. Estas opções fazem o curl do sistema retomar o download de onde caiu
-# e repetir em caso de erro. O certificado do servidor é verificado normalmente:
-# o MDIC corrigiu a cadeia de certificado, então não é mais preciso ignorá-lo.
-opcoes_mdic <- list(
-  download.file.method = "curl",
-  download.file.extra  = "-L -C - --retry 30 --retry-all-errors --retry-delay 3 --speed-limit 5000 --speed-time 60"
-)
+# e repetir em caso de erro.
+extra_mdic <- "-L -C - --retry 30 --retry-all-errors --retry-delay 3 --speed-limit 5000 --speed-time 60"
+
+# O servidor do MDIC não envia o certificado intermediário (SERPRO). Windows e Mac
+# completam a cadeia sozinhos; o curl do Linux (o do GitHub Actions) não, e falha
+# com código 60. Testamos uma vez: se falhar por certificado, passamos a confiar na
+# cadeia SERPRO que vem no datazoom.amazonia (inst/extdata/tls/balanca-serpro-chain.pem).
+# A verificação de certificado continua ligada; se o MDIC consertar o servidor, o
+# teste dá 0 e o --cacert nem entra.
+teste_tls <- suppressWarnings(system2(
+  "curl", c("-sS", "-I", "-m", "60", "-o", nullfile(), "https://balanca.mdic.gov.br/"),
+  stdout = FALSE, stderr = FALSE
+))
+if (identical(as.integer(teste_tls), 60L)) {
+  cadeia_mdic <- system.file("extdata", "tls", "balanca-serpro-chain.pem",
+                             package = "datazoom.amazonia")
+  if (!nzchar(cadeia_mdic)) {
+    stop("O MDIC falhou na verificação de certificado e o datazoom.amazonia instalado ",
+         "não traz a cadeia SERPRO (inst/extdata/tls/balanca-serpro-chain.pem). ",
+         "Atualize o pacote (datazoom.amazonia#363).", call. = FALSE)
+  }
+  message("MDIC: certificado não verificado pelo sistema; usando a cadeia SERPRO do datazoom.amazonia.")
+  extra_mdic <- paste(extra_mdic, "--cacert", shQuote(cadeia_mdic))
+}
+opcoes_mdic <- list(download.file.method = "curl", download.file.extra = extra_mdic)
 
 # Último ano disponível na fonte: vem do manifest do pacote (available_time das
 # linhas do COMEX), que o pacote mantém atualizado.
