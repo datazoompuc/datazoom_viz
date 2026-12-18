@@ -1335,7 +1335,7 @@ def casos_cempre():
         c.append({"nome": f"var/{v.replace('cempre_', '')}", "grupo": "variaveis",
                   "query": f"lang=pt&x={v}&filter=2015"})
     # O mesmo para o ano, com a variável fixa.
-    for ano in [2006, 2013, 2020]:
+    for ano in [2006, 2013, 2020, 2021]:
         c.append({"nome": f"ano/{ano}", "grupo": "anos",
                   "query": f"lang=pt&x={VARS_CEMPRE[0]}&filter={ano}"})
     # As medidas derivadas: por habitante vale para as quatro variáveis, % do
