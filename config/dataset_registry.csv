@@ -2,7 +2,7 @@ dataset_id,db_file,build_script,build_function,source_package,notes
 abya_yala_terras_indigenas,data/abya_yala_terras_indigenas.rds,data-raw/abya_yala_data.R,,,
 aneel_geracao_distribuida,data/aneel_geracao_distribuida.rds,data-raw/aneel_geracao_distribuida.R,load_aneel(),datazoom.amazonia,
 aneel_siga_geracao_distribuida,data/aneel_siga_geracao_distribuida.rds,data-raw/aneel_siga.R,load_aneel(),datazoom.amazonia,
-cempre_municipality_dza,data/cempre_municipality_dza.rds,data-raw/cempre_municipality.R;data-raw/dz_munic.R;data-raw/map_dz_munic_prodes_data.R,load_prodes(),datazoom.amazonia,MULTIPLE_MATCHES
+cempre,data/cempre.rds,data-raw/cempre.R,load_cempre(),datazoom.amazonia,
 censoagro_mapbiomas_gado,data/censoagro_mapbiomas_gado.rds,data-raw/censoagro_mapbiomas_gado.R,load_censoagro(),datazoom.amazonia,
 dz_munic,data/dz_munic.rds,data-raw/dz_munic_saude.R;data-raw/dz_munic.R;data-raw/map_dz_munic_prodes_data.R;data-raw/map_dz_munic.R;data-raw/saude_municipality.R,load_prodes(),datazoom.amazonia,MULTIPLE_MATCHES
 dz_munic_ppm_mapbiomas,data/dz_munic_ppm_mapbiomas.rds,data-raw/dz_munic_ppm_mapbiomas.R,load_mapbiomas(),datazoom.amazonia,
@@ -15,6 +15,7 @@ energia_amz_exporta,data/energia_amz_exporta.rds,data-raw/epe_energia_amz_export
 energia_sistemas_isolados,data/energia_sistemas_isolados.rds,data-raw/epe_energia_sistemas_isolados.R,,,
 ibge_pnadc_atividades_ocupacoes,data/ibge_pnadc_atividades_ocupacoes.rds,data-raw/ibge_pnadc.R,load_pnadc(),datazoom.social,
 ibge_pnadc_taxas,data/ibge_pnadc_taxas.rds,data-raw/ibge_pnadc.R,load_pnadc(),datazoom.social,
+inpc,data/inpc.rds,data-raw/inpc.R,,,
 ips_2021,data/ips_2021.rds,data-raw/dz_varias_amazonias_cross_section.R;data-raw/ips.R,,,MULTIPLE_MATCHES
 mapbiomas_cobertura,data/mapbiomas_cobertura.parquet,data-raw/mapbiomas_cobertura_map.R,load_mapbiomas(),datazoom.amazonia,
 mapbiomas_cobertura_base,data/mapbiomas_cobertura_base.rds,data-raw/mapbiomas_cobertura_base.R,load_mapbiomas(),datazoom.amazonia,

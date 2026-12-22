@@ -1313,6 +1313,10 @@ SONDA_CEMPRE = """() => {
     cores: Object.keys(cores).length,
     // Ordenado para a assinatura não depender da ordem de pintura.
     assinatura: JSON.stringify(Object.entries(cores).sort()),
+    aviso: (() => {
+      const h = document.getElementById('medida-hint');
+      return h && h.getClientRects().length ? h.textContent.trim() : '';
+    })(),
     legenda: legenda ? legenda.textContent.replace(/\\s+/g, ' ').trim().slice(0, 60) : null,
     carregando: /Carregando|Loading/.test(document.body.textContent),
     efetiva: location.search,
@@ -1335,21 +1339,31 @@ def casos_cempre():
         c.append({"nome": f"var/{v.replace('cempre_', '')}", "grupo": "variaveis",
                   "query": f"lang=pt&x={v}&filter=2015"})
     # O mesmo para o ano, com a variável fixa.
-    for ano in [2006, 2013, 2020]:
+    for ano in [2006, 2013, 2021, 2022, 2024]:
         c.append({"nome": f"ano/{ano}", "grupo": "anos",
                   "query": f"lang=pt&x={VARS_CEMPRE[0]}&filter={ano}"})
-    # As medidas derivadas: por habitante vale para as quatro variáveis, % do
-    # PIB só para salários, que é a única em R$. Agrupadas para a assinatura,
-    # porque trocar a medida tem que mudar o mapa.
-    for m in ["abs", "pc"]:
+    # As medidas derivadas: por 100 mil habitantes nas contagens, por habitante
+    # nos salários; % do PIB só para salários, que é a única variável em R$.
+    # Agrupadas para a assinatura porque trocar a medida tem que mudar o mapa.
+    for m in ["abs", "hab"]:
         c.append({"nome": f"medida/{m}", "grupo": "medidas",
                   "query": f"lang=pt&x={VARS_CEMPRE[0]}&filter=2015&medida={m}"})
+    c.append({"nome": "população ausente/2023", "grupo": None,
+              "query": f"lang=pt&x={VARS_CEMPRE[0]}&filter=2023&medida=hab",
+              "mapa_sem_dados": True,
+              "aviso_comeca": "Sem população municipal comparável"})
     c.append({"nome": "medida/pib (salários)", "grupo": None,
               "query": "lang=pt&x=cempre_salarios_remuneracoes&filter=2015&medida=pib"})
     # Combinação inválida: o app tem que cair para "abs", não quebrar nem
     # mostrar um mapa vazio.
     c.append({"nome": "medida/pib inválida", "grupo": None,
               "query": f"lang=pt&x={VARS_CEMPRE[0]}&filter=2015&medida=pib"})
+
+    # Salários nominais e corrigidos pelo INPC devem gerar mapas diferentes.
+    c.append({"nome": "preço/nominal", "grupo": "precos",
+              "query": f"lang=pt&x=cempre_salarios_remuneracoes&filter=2015&precos=nominal"})
+    c.append({"nome": "preço/real", "grupo": "precos",
+              "query": f"lang=pt&x=cempre_salarios_remuneracoes&filter=2015&precos=real"})
 
     # Inglês, que troca rótulos e formatação de número.
     c.append({"nome": "en", "grupo": None,
@@ -1715,7 +1729,11 @@ def roda_app(pagina, base, app, cfg, falhas):
         # por fora. Aí o eixo no piso é a resposta, e não o sintoma de soma NaN
         # que a guarda procura. Só desliga essa guarda; `nao_vazio` continua
         # exigindo que a tela desenhe.
-        problema = None if caso.get("eixo_zero") else cfg["verifica"](r)
+        if caso.get("mapa_sem_dados"):
+            problema = (None if r["marcas"] == 772 and r["cores"] == 1 else
+                        "esperados 772 polígonos na cor de ausência de dados")
+        else:
+            problema = None if caso.get("eixo_zero") else cfg["verifica"](r)
         if problema:
             falhas.append((f"{app}/{nome}", problema, url))
             continue

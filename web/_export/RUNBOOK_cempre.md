@@ -1,168 +1,110 @@
-# Como regerar e publicar os dados do mapa CEMPRE (map_dz_munic_cempre)
+# Como atualizar e publicar o mapa CEMPRE
 
-O app em `web/map_dz_munic_cempre/` é estático: HTML, CSS e JavaScript lendo
-arquivos JSON e GeoJSON. Não tem servidor, não tem R rodando em produção.
+O app em web/map_dz_munic_cempre/ é estático: HTML, CSS e JavaScript leem JSON e GeoJSON. Não há servidor R em produção.
 
-**Quando usar este documento:** sempre que o `.rds` do CEMPRE for atualizado.
-Enquanto ninguém rodar os passos abaixo, o site continua mostrando os dados
-antigos, mesmo que o `.rds` no repositório já esteja novo. Não existe nada
-automático hoje.
+A base central reúne as duas tabelas do SIDRA. O mapa mostra 2006–2024, marca a quebra metodológica em 2022 e alerta quando uma comparação seleciona anos de séries distintas.
 
-O CEMPRE é anual, então isso acontece uma vez por ano — o que é justamente o
-motivo de estar escrito: ninguém lembra de um procedimento que roda uma vez
-ao ano.
+## 1. Dependências e fonte
 
-Quem faz isso não precisa saber JavaScript. É um comando de R e um `git push`.
+A base central vem de datazoom.amazonia::load_cempre(), que consulta o SIDRA/IBGE. Atualize o pacote antes de construir a base:
 
----
+    remotes::install_github("datazoompuc/datazoom.amazonia")
 
-## 1. Pré-requisitos
+A versão instalada precisa trazer o manifest 2006–2024 e o roteamento da tabela 6449 para 2006–2021 e da 9418 para 2022 em diante. O INPC vem da API de agregados do IBGE, tabela 1736, variável 2289.
 
-```r
-install.packages(c("dplyr", "sf", "jsonlite", "readr"))
-```
+Para construir a base, o script usa datazoom.amazonia, dplyr, tidyr, tibble e sidrar. O sidrar é usado para recuperar a simbologia de zeros perdida na leitura numérica do pacote interno. O script do INPC usa dplyr e jsonlite. Para exportar, também usa sf e jsonlite. O pacote sf depende de GDAL, GEOS e PROJ.
 
-O `sf` é o mais chato de instalar, porque depende de bibliotecas de sistema
-(GDAL, GEOS, PROJ). Aqui ele não é opcional: este app é um mapa e o script
-sempre reexporta a geometria.
+Execute todos os comandos da raiz do repositório.
 
-Todos os comandos rodam a partir da raiz do repositório.
+## 2. Atualizar a base central
 
----
+    Rscript data-raw/cempre.R
+    Rscript data-raw/inpc.R
 
-## 2. Regerar os dados
+O script lê os anos de available_time no manifest, sem presumir que sejam contínuos. Consulta os totais estaduais de cada ano e compara linha a linha com a base salva. Se não houver diferença estadual, evita baixar novamente toda a base municipal. Revisões municipais que preservem os totais estaduais exigem forcar_atualizacao <- TRUE. As células ausentes passam pela conferência de símbolos do SIDRA.
 
-```sh
-Rscript web/_export/export_cempre_mapa.R
-```
+As consultas têm até três tentativas em falhas de conexão. Os resultados ficam em cache temporário durante a sessão e passam por validações antes de serem reutilizados. O script preserva NA e zeros, verifica os totais municipais contra os estaduais e interrompe a gravação se alguma conferência falhar. Também pode construir a base do zero.
 
-Lê:
-- `data/cempre_municipality_dza.rds` — os atributos (as 4 variáveis por município e ano)
-- `global/munic_shapefile.rds` — polígonos dos municípios
-- `global/states_boundary.rds` — fronteiras estaduais
-- `global/legal_amazon_boundary.rds` — contorno da Amazônia Legal
+A base data/cempre.rds contém linhas de estado e município, indicadores e o código da tabela SIDRA. A coluna tabela identifica a quebra de 2022. A base data/inpc.rds contém os números-índice mensais usados para corrigir salários.
 
-Escreve em `web/map_dz_munic_cempre/data/`:
-`attributes.json`, `dictionary.json`, `municipalities.geojson`,
-`states_boundary.geojson` e `legal_amazon_boundary.geojson` (~8,6 MB no total,
-quase tudo geometria).
+## 3. Exportar os dados do mapa
 
-Se terminar com erro de arquivo não encontrado, é porque o `.rds` do CEMPRE não
-foi gerado ainda — veja `config/dataset_registry.csv` para o script que o
-constrói.
+Depois de conferir a base:
+
+    Rscript web/_export/export_cempre_mapa.R
+
+O exportador lê data/cempre.rds, seleciona nível municipio, converte salários e PIB de mil reais para reais, junta população e PIB como denominadores e calcula fatores anuais pelo INPC. O período é derivado da base central e validado para não conter lacunas.
+
+Outras entradas do exportador:
+
+| Entrada | Uso |
+|---|---|
+| data/cempre.rds | Indicadores municipais e tabela SIDRA de cada ano |
+| data/population.rds | Denominador de população |
+| data/pibmunic.rds | Denominador de PIB |
+| data/inpc.rds | INPC mensal usado para corrigir salários |
+| global/munic_shapefile.rds | Geometrias municipais |
+| global/states_boundary.rds | Limites estaduais |
+| global/legal_amazon_boundary.rds | Contorno da Amazônia Legal |
+| datazoom.amazonia::municipalities | Nomes, UFs e recorte geográfico |
+
+Escreve em web/map_dz_munic_cempre/data/: attributes.json, dictionary.json, municipalities.geojson, states_boundary.geojson e legal_amazon_boundary.geojson. O JavaScript lê os atributos e a geometria, sem acessar o RDS.
+
+Na versão atual das fontes não há população municipal para 2023 nem PIB municipal para 2024. A medida por habitante fica sem dado em 2023 e o app informa a ausência na base. O PIB de 2024 e as demais ausências permanecem ausentes. A base original de população não é alterada e NA não é convertido em zero.
+
+Os arquivos são gravados diretamente na pasta do mapa após a validação dos objetos em memória. A exportação confere os arquivos gravados. Em caso de falha durante a escrita, execute novamente antes de publicar.
 
 ### A paleta não é regerada aqui
 
-`web/_export/build_sequential_ramp.mjs` gera a escala de 9 cores usada pelo mapa
-e está **fixa** no `app.js` (`PALETTE_CONTINUOUS`). Não precisa rodar na
-atualização de dados; só se alguém quiser mudar a paleta. Nesse caso:
+web/_export/build_sequential_ramp.mjs gera a escala de 9 cores usada pelo mapa e que está fixa em app.js (PALETTE_CONTINUOUS). Não precisa executar esse script ao atualizar os dados. Só o use se decidir mudar a paleta; valide o resultado conforme as instruções no cabeçalho do script.
 
-```sh
-node web/_export/build_sequential_ramp.mjs
-```
+## 4. Conferência local
 
-e cole o resultado no `app.js`. O cabeçalho do script explica como validar o
-resultado.
+Abra o app por servidor HTTP:
 
----
+    cd web/map_dz_munic_cempre
+    python3 -m http.server 8000
 
-## 3. Conferir antes de publicar
+Acesse http://localhost:8000. Confira as legendas de valores nominais/reais, o slider de 2006 a 2024, a marca de 2022, os avisos de denominador ausente, o padrão visual de NA, a comparação de anos e o botão de salvar imagem.
 
-### 3a. Abrir localmente
+A sonda de interface pode ser executada da raiz:
 
-```sh
-cd web/map_dz_munic_cempre
-python3 -m http.server 8000
-```
+    python3 web/_export/smoke_web.py web/
 
-E abrir <http://localhost:8000>. Não adianta abrir o `index.html` com dois
-cliques: o navegador bloqueia a leitura dos JSON em `file://`.
+Ela cobre os anos inicial, intermediário e final atualmente exportados.
 
-Vale conferir: o mapa colore, o slider de ano anda, o "Comparar anos" abre o
-gráfico de dumbbell, e "Salvar imagem" baixa um PNG.
+## 5. Publicação
 
-### 3b. O ano novo apareceu?
+Abra uma PR para a main. A main é protegida e requer revisão. Depois do merge, o workflow .github/workflows/deploy-pages.yml publica automaticamente as mudanças de web/ no GitHub Pages.
 
-O slider deve ir até o ano novo. O intervalo sai do próprio dado, não há nada
-fixo no script para editar.
+O workflow copia web/ sem web/_export/:
 
-### 3c. Commitar
+    web/map_dz_munic_cempre/  é publicado
+    web/shared/               é publicado
+    web/_export/              não é publicado; contém scripts e runbooks
 
-```sh
-git add web/map_dz_munic_cempre/data
-git commit -m "atualiza dados do mapa CEMPRE"
-git push
-```
+O web-check.yml valida arquivos e a sonda antes do merge. Não faça push direto para main.
 
----
+Para acompanhar a publicação, abra Actions e procure Deploy web apps to GitHub Pages. Normalmente leva de um a três minutos.
 
-## 4. Publicar
+## 6. Armadilhas conhecidas
 
-**É só fazer merge na `main`.**
+**O site não mudou depois do deploy.** O CDN pode manter index.html, app.js e style.css em cache por cerca de 10 minutos. Faça um reload forçado (Ctrl+Shift+R ou Cmd+Shift+R) e aguarde alguns minutos.
 
-O GitHub Pages serve este repositório direto, e o workflow
-`.github/workflows/deploy-pages.yml` republica a cada push na `main` que toque
-`web/`. Não há repositório de staging, nem `rsync`, nem passo manual.
+**O mapa aparece sem cor.** Verifique se attributes.json foi exportado e commitado.
 
-```sh
-git add web/map_dz_munic_cempre/data
-git commit -m "atualiza dados do mapa CEMPRE"
-git push
-```
+**Não foi possível carregar os dados.** Verifique os arquivos de data/ e o console do navegador para identificar eventuais respostas 404.
 
-Abra um PR como de costume. O `web-check.yml` valida os JSON e o JS antes do
-merge; o `deploy-pages.yml` publica depois.
+**Leaflet vem de CDN.** O app carrega Leaflet de unpkg.com. Se o CDN estiver indisponível, o mapa não abre; não há fallback local hoje.
 
-### O que vai ao ar, e o que não vai
+## 7. O que alimenta o quê
 
-O workflow monta o site copiando `web/` **sem a pasta `_export/`**:
-
-```
-web/
-  map_dz_munic_cempre/   → vai ao ar
-  shared/                → vai ao ar
-  _export/               → NÃO vai: scripts e guias, inclusive este arquivo
-```
-
-Se você acrescentar um script ou um `.md` fora do `_export/`, o `web-check.yml`
-**falha** e diz onde.
-
-### Acompanhar a publicação
-
-Na aba **Actions** do repositório, o workflow *Deploy web apps to GitHub Pages*.
-Costuma levar de um a três minutos.
-
-## 5. Armadilhas conhecidas
-
-**O site não mudou depois do deploy.** O CDN guarda `index.html`, `app.js` e
-`style.css` por cerca de 10 minutos, e o navegador guarda o CSS e o JS por
-conta própria. Antes de concluir que quebrou alguma coisa, dê um reload forçado
-(Ctrl+Shift+R ou Cmd+Shift+R) e espere alguns minutos.
-
-**O mapa aparece mas sem cor.** O `attributes.json` não foi gerado ou não foi
-commitado. Confira o `git status`.
-
-**"Não foi possível carregar os dados."** Algum arquivo de `data/` não chegou
-ao servidor. O botão "Tentar novamente" recarrega a página; se persistir, veja
-o console do navegador para saber qual arquivo deu 404.
-
-**Leaflet vem de CDN.** O app carrega Leaflet de `unpkg.com`. Se a unpkg estiver
-fora do ar, o mapa não abre. Não há fallback local hoje.
-
----
-
-## 6. O que alimenta o quê
-
-| `.rds` de origem | JSON gerado |
+| Fonte | Saída |
 |---|---|
-| `data/cempre_municipality_dza.rds` | `attributes.json`, `dictionary.json` |
-| `global/munic_shapefile.rds` | `municipalities.geojson` |
-| `global/states_boundary.rds` | `states_boundary.geojson` |
-| `global/legal_amazon_boundary.rds` | `legal_amazon_boundary.geojson` |
+| data/cempre.rds, nível municipio | attributes.json e dictionary.json |
+| data/inpc.rds | Fatores anuais para salários reais no dictionary.json |
+| global/munic_shapefile.rds | municipalities.geojson |
+| global/states_boundary.rds | states_boundary.geojson |
+| global/legal_amazon_boundary.rds | legal_amazon_boundary.geojson |
 
-A geometria praticamente não muda entre atualizações — ela é reexportada junto
-só porque o script é um só. Se um dia isso incomodar (são ~8 MB), vale separar
-em dois scripts: um para a geometria, que quase nunca muda, e outro para os
-atributos. O raciocínio está escrito em `ARQUITETURA_dados_web.md`, que chega
-junto com o PR do COMEX (#257) — se ele ainda não tiver sido mergeado, o
-arquivo não existe aqui.
+A geometria é reexportada junto com os atributos, embora quase não mude.

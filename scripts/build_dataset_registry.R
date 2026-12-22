@@ -151,7 +151,11 @@ if (length(scripts) == 0) {
     stop("Nenhum script R encontrado em data-raw/.")
 }
 
-manifest_datasets <- extract_datasets_from_manifest(manifest)
+# Bases de apps estáticos que ainda não aparecem no app_manifest (que lista
+# apenas apps Shiny). Mantenha aqui os artefatos centrais consumidos por web/.
+datasets_estaticos <- c("data/cempre.rds", "data/inpc.rds")
+manifest_datasets <- sort(unique(c(extract_datasets_from_manifest(manifest),
+                                   datasets_estaticos)))
 
 if (length(manifest_datasets) == 0) {
     stop("Nenhum dataset (.rds ou .parquet) encontrado na coluna db_file do app_manifest.csv.")
@@ -166,7 +170,11 @@ registry <- tibble(
 ) %>%
     mutate(
         dataset_id = infer_dataset_id(db_file),
-        build_script = map_chr(db_file, ~ find_build_script(.x, scripts)),
+        build_script = case_when(
+            dataset_id == "cempre" ~ "data-raw/cempre.R",
+            dataset_id == "inpc" ~ "data-raw/inpc.R",
+            TRUE ~ map_chr(db_file, ~ find_build_script(.x, scripts))
+        ),
         source_package = map_chr(build_script, detect_source_package),
         notes = case_when(
             is.na(build_script) ~ "NOT_FOUND_IN_DATA_RAW",
@@ -178,6 +186,7 @@ registry <- tibble(
         build_function = case_when(
             str_detect(build_script, regex("aneel", ignore_case = TRUE)) ~ "load_aneel()",
             str_detect(build_script, regex("comex", ignore_case = TRUE)) ~ "load_br_trade()",
+            str_detect(build_script, regex("cempre", ignore_case = TRUE)) ~ "load_cempre()",
             str_detect(build_script, regex("censoagro", ignore_case = TRUE)) ~ "load_censoagro()",
             str_detect(build_script, regex("mapbiomas", ignore_case = TRUE)) ~ "load_mapbiomas()",
             str_detect(build_script, regex("pam", ignore_case = TRUE)) ~ "load_pam()",

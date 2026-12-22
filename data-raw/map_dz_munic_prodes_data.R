@@ -194,7 +194,11 @@ ips <- ips_2021 %>%
 # CEMPRE
 ###################
 
-cempre_municipality <- readRDS(file = "./data/cempre_municipality_dza.rds")
+# Compatibilidade histórica com a série SIDRA 6449.
+cempre_municipality <- readRDS("./data/cempre.rds") |>
+  dplyr::filter(nivel == "municipio", tabela == 6449L) |>
+  dplyr::select(cod_ibge, ano, cempre_n_empresas_organizacoes, cempre_n_ocupados,
+                cempre_n_ocupados_assalariados, cempre_salarios_remuneracoes)
 
 
 
