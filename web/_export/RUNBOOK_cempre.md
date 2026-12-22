@@ -1,121 +1,111 @@
-# CEMPRE: atualizar a base e os dados do mapa
+# Como atualizar e publicar o mapa CEMPRE
 
-Este procedimento atualiza a série histórica do CEMPRE até 2021 e exporta os
-arquivos estáticos consumidos por `web/map_dz_munic_cempre/`. A série publicada
-pelo IBGE a partir de 2022 tem quebra metodológica; ela não entra neste fluxo.
+O app em web/map_dz_munic_cempre/ é estático: HTML, CSS e JavaScript leem JSON e GeoJSON. Não há servidor R em produção.
+
+A base central reúne as duas tabelas do SIDRA. O mapa mostra 2006–2024, marca a quebra metodológica em 2022 e alerta quando uma comparação seleciona anos de séries distintas.
 
 ## 1. Dependências e fonte
 
-A base central é obtida diretamente da API pública do SIDRA/IBGE, tabela 6449,
-classificação CNAE 2.0 = Total (código 117897), para os quatro indicadores
-municipais. O script usa o manifest de `datazoom.amazonia` para os anos que ele
-conhece e inclui 2021 como exceção explícita, pois a tabela do SIDRA chega a
-2021 e o manifest instalado pode ainda terminar em 2020.
+A base central vem de datazoom.amazonia::load_cempre(), que consulta o SIDRA/IBGE. Atualize o pacote antes de construir a base:
 
-Para construir ou atualizar a base, são necessários R, `jsonlite`,
-`datazoom.amazonia` e conexão com `apisidra.ibge.gov.br`. Para exportar, instale
-`dplyr`, `tidyr`, `sf`, `jsonlite`, `data.table` e `datazoom.amazonia`.
-O `sf` depende de GDAL, GEOS e PROJ.
+    remotes::install_github("datazoompuc/datazoom.amazonia")
+
+A versão instalada precisa trazer o manifest 2006–2024 e o roteamento da tabela 6449 para 2006–2021 e da 9418 para 2022 em diante. O INPC vem da API de agregados do IBGE, tabela 1736, variável 2289.
+
+Para construir a base, o script usa datazoom.amazonia, dplyr, tidyr, tibble e sidrar. O sidrar é usado para recuperar a simbologia de zeros perdida na leitura numérica do pacote interno. O script do INPC usa dplyr e jsonlite. Para exportar, também usa sf e jsonlite. O pacote sf depende de GDAL, GEOS e PROJ.
+
+Execute todos os comandos da raiz do repositório.
 
 ## 2. Atualizar a base central
 
-Execute da raiz do repositório:
+    Rscript data-raw/cempre.R
+    Rscript data-raw/inpc.R
 
-```sh
-Rscript data-raw/cempre_municipality.R
-```
+O script lê os anos de available_time no manifest, sem presumir que sejam contínuos. Consulta os totais estaduais de cada ano e compara linha a linha com a base salva. Se não houver diferença estadual, evita baixar novamente toda a base municipal. Revisões municipais que preservem os totais estaduais exigem forcar_atualizacao <- TRUE. As células ausentes passam pela conferência de símbolos do SIDRA.
 
-O script:
+As consultas têm até três tentativas em falhas de conexão. Os resultados ficam em cache temporário durante a sessão e passam por validações antes de serem reutilizados. O script preserva NA e zeros, verifica os totais municipais contra os estaduais e não substitui data/cempre.rds se alguma conferência falhar. Também pode construir a base do zero.
 
-- confere esquema, códigos, anos e chave `cod_ibge × ano` da base existente;
-- consulta totais estaduais na tabela 6449 e confere os anos já guardados contra
-  a soma municipal (tolerância de 1% para diferenças pequenas de agregação);
-- baixa apenas os anos faltantes por padrão — atualmente, 2021 — com até três
-  tentativas e pausa crescente em falhas de conexão;
-- guarda respostas verificadas em `tempdir()` para reaproveitamento na sessão;
-- preserva `NA` e zeros como publicados; rejeita payloads incompletos ou inválidos;
-- grava um RDS temporário, valida a chave e a contagem e só então substitui a
-  base, mantendo o arquivo anterior para rollback.
+A base data/cempre.rds contém linhas de estado e município, indicadores e o código da tabela SIDRA. A coluna tabela identifica a quebra de 2022. A base data/inpc.rds contém os números-índice mensais usados para corrigir salários.
 
-Para reprocessar todos os anos 2006–2021 a partir do SIDRA, altere
-`forcar_atualizacao <- FALSE` para `TRUE` no topo do script. Isso pode baixar
-um volume maior de dados. Se a comparação estadual exceder 1%, o processo para
-sem gravar; investigue revisão da fonte ou falha de cobertura antes de forçar.
+## 3. Exportar os dados do mapa
 
-O script não adiciona 2022–2024. A tabela antiga 6449 termina em 2021; os anos
-seguintes pertencem à série após a quebra metodológica.
+Depois de conferir a base:
 
-## 3. Exportar os arquivos do mapa
+    Rscript web/_export/export_cempre_mapa.R
 
-Depois de atualizar e conferir a base central:
+O exportador lê data/cempre.rds, seleciona nível municipio, converte salários e PIB de mil reais para reais, junta população e PIB como denominadores e calcula fatores anuais pelo INPC. O período é derivado da base central e validado para não conter lacunas.
 
-```sh
-Rscript web/_export/export_cempre_mapa.R
-```
-
-O exportador deriva o período do RDS central e confirma que os anos são anuais
-sem lacunas, como requer o slider atual. Seleciona os 772 municípios da
-Amazônia Legal definidos pela geometria, valida a correspondência de códigos,
-nomes e chaves, preserva ausências e verifica os atributos serializados.
-
-Os cinco arquivos são gerados numa pasta temporária. O script valida JSON,
-GeoJSON, cobertura, chaves, dicionários e valores antes de trocar a pasta de
-produção; se a troca falhar, tenta restaurar o conjunto anterior.
-
-Entradas do exportador:
+Outras entradas do exportador:
 
 | Entrada | Uso |
 |---|---|
-| `data/cempre_municipality_dza.rds` | Indicadores município-ano |
-| `data/population.rds` | Denominador de população |
-| `data/pibmunic.rds` | Denominador de PIB |
-| `data/dz_munic_dic.csv`, `data/dz_munic_dic_en.csv` | Rótulos e unidades PT/EN |
-| `datazoom.amazonia::municipalities` | Nome, UF e recorte da Amazônia Legal |
-| `global/munic_shapefile.rds` | Geometrias municipais |
-| `global/states_boundary.rds` | Limites estaduais |
-| `global/legal_amazon_boundary.rds` | Contorno da Amazônia Legal |
+| data/cempre.rds | Indicadores municipais e tabela SIDRA de cada ano |
+| data/population.rds | Denominador de população |
+| data/pibmunic.rds | Denominador de PIB |
+| data/inpc.rds | INPC mensal usado para corrigir salários |
+| global/munic_shapefile.rds | Geometrias municipais |
+| global/states_boundary.rds | Limites estaduais |
+| global/legal_amazon_boundary.rds | Contorno da Amazônia Legal |
+| datazoom.amazonia::municipalities | Nomes, UFs e recorte geográfico |
 
-Arquivos gerados em `web/map_dz_munic_cempre/data/`:
+Escreve em web/map_dz_munic_cempre/data/: attributes.json, dictionary.json, municipalities.geojson, states_boundary.geojson e legal_amazon_boundary.geojson. O JavaScript lê os atributos e a geometria, sem acessar o RDS. A coluna populacao_interpolada identifica estimativas.
 
-- `attributes.json`
-- `dictionary.json`
-- `municipalities.geojson`
-- `states_boundary.geojson`
-- `legal_amazon_boundary.geojson`
+Na versão atual das fontes não há população municipal para 2023 nem PIB municipal para 2024. O exportador estima a população de 2023 pela média geométrica de 2022 e 2024. O app identifica a estimativa na medida por habitante. O PIB de 2024 e as demais ausências permanecem ausentes. A base original de população não é alterada e NA não é convertido em zero.
+
+Os arquivos são preparados e validados antes de substituir a pasta de produção. A área temporária e o backup ficam fora de web/, para não serem incluídos no site se uma execução for interrompida.
+
+### A paleta não é regerada aqui
+
+web/_export/build_sequential_ramp.mjs gera a escala de 9 cores usada pelo mapa e que está fixa em app.js (PALETTE_CONTINUOUS). Não precisa executar esse script ao atualizar os dados. Só o use se decidir mudar a paleta; valide o resultado conforme as instruções no cabeçalho do script.
 
 ## 4. Conferência local
 
-O app pode ser aberto localmente por um servidor HTTP:
+Abra o app por servidor HTTP:
 
-```sh
-cd web/map_dz_munic_cempre
-python3 -m http.server 8000
-```
+    cd web/map_dz_munic_cempre
+    python3 -m http.server 8000
 
-Abra `http://localhost:8000`. Confira o mapa, a legenda, o slider até 2021,
-o padrão visual dos dados ausentes, a comparação de anos e o botão de salvar
-imagem. A sonda de interface pode ser executada com:
+Acesse http://localhost:8000. Confira as legendas de valores nominais/reais, o slider de 2006 a 2024, a marca de 2022, os avisos de denominador ausente, o padrão visual de NA, a comparação de anos e o botão de salvar imagem.
 
-```sh
-python3 web/_export/smoke_web.py web/
-```
+A sonda de interface pode ser executada da raiz:
 
-Os casos do CEMPRE incluem os anos inicial, intermediário e final da série.
+    python3 web/_export/smoke_web.py web/
 
-## 5. Unidades e quebra metodológica
+Ela cobre os anos inicial, intermediário e final atualmente exportados.
 
-A variável de salários e remunerações (SIDRA 662) é publicada em mil reais; o
-exportador multiplica por 1.000 para que o app receba R$. O PIB municipal também
-é publicado em mil reais e convertido para reais. São valores nominais, sem
-deflator. Ausências permanecem `null` no JSON e não viram zero.
+## 5. Publicação
 
-O IBGE informa que 2022 inicia uma série com quebra metodológica e não é
-comparável diretamente com 2007–2021. Uma futura integração de 2022–2024 deve
-definir e exibir essa separação antes de ampliar o período do mapa.
+Abra uma PR para a main. A main é protegida e requer revisão. Depois do merge, o workflow .github/workflows/deploy-pages.yml publica automaticamente as mudanças de web/ no GitHub Pages.
 
-## 6. Publicação
+O workflow copia web/ sem web/_export/:
 
-Revise os arquivos alterados e a saída de `git status`. Após revisão, inclua no
-commit apenas o RDS e os cinco arquivos de produção do mapa, além dos scripts e
-documentação relacionados. O mapa estático usa esses arquivos diretamente; não
-há etapa automática de geração em produção.
+    web/map_dz_munic_cempre/  é publicado
+    web/shared/               é publicado
+    web/_export/              não é publicado; contém scripts e runbooks
+
+O web-check.yml valida arquivos e a sonda antes do merge. Não faça push direto para main.
+
+Para acompanhar a publicação, abra Actions e procure Deploy web apps to GitHub Pages. Normalmente leva de um a três minutos.
+
+## 6. Armadilhas conhecidas
+
+**O site não mudou depois do deploy.** O CDN pode manter index.html, app.js e style.css em cache por cerca de 10 minutos. Faça um reload forçado (Ctrl+Shift+R ou Cmd+Shift+R) e aguarde alguns minutos.
+
+**O mapa aparece sem cor.** Verifique se attributes.json foi exportado e commitado.
+
+**Não foi possível carregar os dados.** Verifique os arquivos de data/ e o console do navegador para identificar eventuais respostas 404.
+
+**Leaflet vem de CDN.** O app carrega Leaflet de unpkg.com. Se o CDN estiver indisponível, o mapa não abre; não há fallback local hoje.
+
+## 7. O que alimenta o quê
+
+| Fonte | Saída |
+|---|---|
+| data/cempre.rds, nível municipio | attributes.json e dictionary.json |
+| data/inpc.rds | Fatores anuais para salários reais no dictionary.json |
+| global/munic_shapefile.rds | municipalities.geojson |
+| global/states_boundary.rds | states_boundary.geojson |
+| global/legal_amazon_boundary.rds | legal_amazon_boundary.geojson |
+| data/cempre_municipality_dza.rds | Projeção da base central para consumidores legados; não alimenta o mapa web |
+
+A geometria é reexportada junto com os atributos, embora quase não mude. A área temporária e o backup são criados na raiz do repositório, fora de web/, e limpos ao final da execução.
