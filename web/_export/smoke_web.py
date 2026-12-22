@@ -1222,9 +1222,10 @@ def casos_cempre():
     for m in ["abs", "hab"]:
         c.append({"nome": f"medida/{m}", "grupo": "medidas",
                   "query": f"lang=pt&x={VARS_CEMPRE[0]}&filter=2015&medida={m}"})
-    c.append({"nome": "população estimada/2023", "grupo": None,
+    c.append({"nome": "população ausente/2023", "grupo": None,
               "query": f"lang=pt&x={VARS_CEMPRE[0]}&filter=2023&medida=hab",
-              "aviso_comeca": "População de 2023 estimada"})
+              "mapa_sem_dados": True,
+              "aviso_comeca": "Sem população municipal comparável"})
     c.append({"nome": "medida/pib (salários)", "grupo": None,
               "query": "lang=pt&x=cempre_salarios_remuneracoes&filter=2015&medida=pib"})
     # Combinação inválida: o app tem que cair para "abs", não quebrar nem
@@ -1584,7 +1585,11 @@ def roda_app(pagina, base, app, cfg, falhas):
         # por fora. Aí o eixo no piso é a resposta, e não o sintoma de soma NaN
         # que a guarda procura. Só desliga essa guarda; `nao_vazio` continua
         # exigindo que a tela desenhe.
-        problema = None if caso.get("eixo_zero") else cfg["verifica"](r)
+        if caso.get("mapa_sem_dados"):
+            problema = (None if r["marcas"] == 772 and r["cores"] == 1 else
+                        "esperados 772 polígonos na cor de ausência de dados")
+        else:
+            problema = None if caso.get("eixo_zero") else cfg["verifica"](r)
         if problema:
             falhas.append((f"{app}/{nome}", problema, url))
             continue

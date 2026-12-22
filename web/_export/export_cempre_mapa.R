@@ -152,32 +152,7 @@ exportar_cempre <- function() {
   assert_chave_unica(pop_munic, chave, "População municipal")
   assert_chave_unica(pib_munic, chave, "PIB municipal")
   assert(all(is.finite(pop_munic$populacao) & pop_munic$populacao > 0),
-         "População municipal contém valores inválidos para a interpolação.")
-
-  # Quando falta um ano inteiro entre dois anos publicados, estimar a população
-  # pela média geométrica dos vizinhos. A origem fica identificada na exportação.
-  anos_pop <- unique(pop_munic$ano)
-  anos_interpolar <- anos[!anos %in% anos_pop & (anos - 1L) %in% anos_pop &
-                            (anos + 1L) %in% anos_pop]
-  pop_munic <- dplyr::mutate(pop_munic, populacao_interpolada = FALSE)
-  if (length(anos_interpolar)) {
-    interpolada <- dplyr::bind_rows(lapply(anos_interpolar, function(a) {
-      antes <- pop_munic |>
-        dplyr::filter(ano == a - 1L) |>
-        dplyr::select(cod_ibge, antes = populacao)
-      depois <- pop_munic |>
-        dplyr::filter(ano == a + 1L) |>
-        dplyr::select(cod_ibge, depois = populacao)
-      dplyr::inner_join(antes, depois, by = "cod_ibge") |>
-        dplyr::transmute(cod_ibge, ano = as.integer(a),
-                         populacao = sqrt(antes * depois),
-                         populacao_interpolada = TRUE)
-    }))
-    pop_munic <- dplyr::bind_rows(pop_munic, interpolada)
-    assert_chave_unica(pop_munic, chave, "População com estimativas")
-    message("População interpolada pela média geométrica em: ",
-            paste(anos_interpolar, collapse = ", "))
-  }
+         "População municipal contém valores inválidos.")
 
   # Preservar ausências restantes. Fora dos anos inteiros sem publicação,
   # Mojuí dos Campos (1504752) pode faltar por ter sido instalado em 2012.
@@ -229,11 +204,10 @@ exportar_cempre <- function() {
     dplyr::left_join(munic_meta, by = "cod_ibge") |>
     dplyr::left_join(pop_munic, by = chave) |>
     dplyr::left_join(pib_munic, by = chave) |>
-    dplyr::mutate(populacao_interpolada = dplyr::coalesce(populacao_interpolada, FALSE)) |>
     dplyr::select(cod_ibge, ano, nm_municip, estado,
                   cempre_n_empresas_organizacoes, cempre_n_ocupados,
                   cempre_n_ocupados_assalariados, cempre_salarios_remuneracoes,
-                  populacao, populacao_interpolada, pib)
+                  populacao, pib)
   assert(nrow(attrs) == nrow(complete_grid), "Os joins alteraram a contagem município-ano.")
   assert_chave_unica(attrs, chave, "Atributos finais")
   assert(!anyNA(attrs$nm_municip) && !anyNA(attrs$estado),
@@ -288,7 +262,6 @@ exportar_cempre <- function() {
   dictionary <- list(
     pt = dic_pt, en = dic_en,
     year_inicio = year_inicio, year_final = year_final,
-    populacao_anos_interpolados = as.list(anos_interpolar),
     precos = list(indice = "INPC", ano_base = ano_base_precos,
                   fator = as.list(stats::setNames(fatores_preco$fator,
                                                    fatores_preco$ano)))
@@ -297,31 +270,26 @@ exportar_cempre <- function() {
   arquivos_saida <- c("attributes.json", "dictionary.json", "municipalities.geojson",
                       "states_boundary.geojson", "legal_amazon_boundary.geojson")
 
-  # Geração temporária fora de web/ (para nunca entrar no deploy), validação
-  # dos cinco arquivos e troca com rollback. O temporário fica no mesmo volume
-  # do repositório para que file.rename() seja atômico.
-  stage_dir <- tempfile(pattern = ".cempre-export-stage-", tmpdir = ".")
-  backup_dir <- tempfile(pattern = ".cempre-export-backup-", tmpdir = ".")
-  dir.create(stage_dir)
-  on.exit(if (dir.exists(stage_dir)) unlink(stage_dir, recursive = TRUE), add = TRUE)
+  # Gravação direta após validação dos objetos em memória.
+  dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
 
-  sf::st_write(munic_geo, file.path(stage_dir, "municipalities.geojson"),
-               driver = "GeoJSON", quiet = TRUE)
-  sf::st_write(states_boundary, file.path(stage_dir, "states_boundary.geojson"),
-               driver = "GeoJSON", quiet = TRUE)
+  sf::st_write(munic_geo, file.path(out_dir, "municipalities.geojson"),
+               driver = "GeoJSON", delete_dsn = TRUE, quiet = TRUE)
+  sf::st_write(states_boundary, file.path(out_dir, "states_boundary.geojson"),
+               driver = "GeoJSON", delete_dsn = TRUE, quiet = TRUE)
   sf::st_write(legal_amazon_boundary,
-               file.path(stage_dir, "legal_amazon_boundary.geojson"),
-               driver = "GeoJSON", quiet = TRUE)
-  jsonlite::write_json(attrs, file.path(stage_dir, "attributes.json"),
+               file.path(out_dir, "legal_amazon_boundary.geojson"),
+               driver = "GeoJSON", delete_dsn = TRUE, quiet = TRUE)
+  jsonlite::write_json(attrs, file.path(out_dir, "attributes.json"),
                        dataframe = "rows", na = "null", auto_unbox = TRUE)
-  jsonlite::write_json(dictionary, file.path(stage_dir, "dictionary.json"),
+  jsonlite::write_json(dictionary, file.path(out_dir, "dictionary.json"),
                        dataframe = "rows", auto_unbox = TRUE, pretty = TRUE,
                        digits = NA)
 
-  caminhos <- file.path(stage_dir, arquivos_saida)
-  assert(all(file.exists(caminhos)), "A geração temporária não contém os cinco arquivos.")
+  caminhos <- file.path(out_dir, arquivos_saida)
+  assert(all(file.exists(caminhos)), "A exportação não contém os cinco arquivos.")
   assert(all(file.info(caminhos)$size > 0), "Um arquivo exportado está vazio.")
-  attrs_json <- jsonlite::fromJSON(file.path(stage_dir, "attributes.json"), simplifyVector = TRUE)
+  attrs_json <- jsonlite::fromJSON(file.path(out_dir, "attributes.json"), simplifyVector = TRUE)
   assert(nrow(attrs_json) == nrow(complete_grid), "attributes.json tem contagem inesperada.")
   assert_chave_unica(attrs_json, chave, "attributes.json")
   assert(setequal(attrs_json$cod_ibge, munic_geo$cod_ibge),
@@ -333,12 +301,12 @@ exportar_cempre <- function() {
     assert(all(is.na(attrs_json[[v]]) | attrs_json[[v]] == attrs_ordenados[[v]]),
            paste("JSON alterou valores de", v))
   }
-  geo_json <- sf::st_read(file.path(stage_dir, "municipalities.geojson"), quiet = TRUE)
+  geo_json <- sf::st_read(file.path(out_dir, "municipalities.geojson"), quiet = TRUE)
   assert(nrow(geo_json) == nrow(munic_geo) && !anyDuplicated(as.character(geo_json$cod_ibge)),
          "municipalities.geojson tem contagem ou chave inválida.")
   assert(setequal(as.character(geo_json$cod_ibge), munic_geo$cod_ibge),
          "Códigos de municipalities.geojson divergem da entrada.")
-  dic_json <- jsonlite::fromJSON(file.path(stage_dir, "dictionary.json"), simplifyVector = TRUE)
+  dic_json <- jsonlite::fromJSON(file.path(out_dir, "dictionary.json"), simplifyVector = TRUE)
   assert(identical(as.integer(dic_json$year_inicio), year_inicio) &&
            identical(as.integer(dic_json$year_final), year_final),
          "dictionary.json não reflete os anos exportados.")
@@ -351,18 +319,6 @@ exportar_cempre <- function() {
     assert(identical(as.integer(dic_json$quebra_serie), quebra_serie),
            "dictionary.json não informa corretamente a quebra metodológica.")
   }
-
-  if (dir.exists(out_dir) && !file.rename(out_dir, backup_dir)) {
-    stop("Não foi possível guardar os arquivos anteriores; exportação cancelada.",
-         call. = FALSE)
-  }
-  if (!file.rename(stage_dir, out_dir)) {
-    restaurou <- !dir.exists(backup_dir) || file.rename(backup_dir, out_dir)
-    stop(if (restaurou) "Não foi possível instalar a geração validada; arquivos anteriores restaurados."
-         else paste("Falha ao instalar arquivos. Backup preservado em", backup_dir),
-         call. = FALSE)
-  }
-  if (dir.exists(backup_dir)) unlink(backup_dir, recursive = TRUE)
 
   tamanhos <- file.info(file.path(out_dir, arquivos_saida))$size
   message(sprintf("Exportação validada: %d municípios × %d anos (%d–%d); %d linhas; %.2f MB.",

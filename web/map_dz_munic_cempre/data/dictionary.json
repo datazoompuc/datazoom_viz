@@ -53,9 +53,6 @@
   ],
   "year_inicio": 2006,
   "year_final": 2024,
-  "populacao_anos_interpolados": [
-    2023
-  ],
   "precos": {
     "indice": "INPC",
     "ano_base": 2025,

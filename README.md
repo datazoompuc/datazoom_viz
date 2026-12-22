@@ -481,14 +481,14 @@ Employment, salary and firm data from IBGE’s [Cadastro Central de
 Empresas (CEMPRE)](https://sidra.ibge.gov.br/pesquisa/cempre/tabelas).
 Loads information on companies and other organizations and their
 respective formally constituted local units, registered with the CNPJ -
-National Register of Legal Entities. Data is available between 2006 and
-2019.
+National Register of Legal Entities. Data is available from 2006 to 2024.
+The series changes methodology in 2022; comparisons across that break require caution.
 
 ------------------------------------------------------------------------
 
 **Files:**
 
-- `app_map_dz_munic_cempre`: map of data compilation at municipality level. (english version: `app_map_dz_munic_cempre_en`)
+- [CEMPRE municipality map](https://datazoompuc.github.io/datazoom_viz/map_dz_munic_cempre/)
 
 
 

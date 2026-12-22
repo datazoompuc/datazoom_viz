@@ -23,7 +23,7 @@ Na raiz do repositório, execute:
 
 O script lê available_time do manifest do pacote, sem assumir que os anos são contínuos. Antes do download municipal, consulta os totais estaduais de todos os anos e compara cada código-ano-variável com a base salva. Assim, detecta anos novos e revisões que alteram os totais estaduais. Revisões municipais que preservem esses totais exigem uma atualização forçada.
 
-Cada consulta pode ser repetida até três vezes em falhas de conexão. As respostas validadas do loader ficam em cache temporário durante a sessão. O script pode construir data/cempre.rds do zero. Erros de cobertura, chaves duplicadas, divergência acima de 1% entre somas municipais e totais estaduais ou ausência de anos interrompem a execução sem substituir a base existente. Para refazer toda a série mesmo sem diferenças, altere forcar_atualizacao <- FALSE para TRUE no topo do script.
+Cada consulta pode ser repetida até três vezes em falhas de conexão. As respostas validadas do loader ficam em cache temporário durante a sessão. O script pode construir data/cempre.rds do zero. Erros de cobertura, chaves duplicadas, divergência acima de 1% entre somas municipais e totais estaduais ou ausência de anos interrompem a execução antes da gravação. Para refazer toda a série mesmo sem diferenças, altere forcar_atualizacao <- FALSE para TRUE no topo do script.
 
 A versão atual do pacote é necessária: versões antigas podem informar somente 2006–2020 e não roteiam os anos entre as tabelas 6449 e 9418.
 
@@ -67,10 +67,8 @@ Há também variação em valores publicados, como o pessoal ocupado de Anori (A
 - A base central preserva os valores nominais em mil reais. O mapa oferece valores nominais e valores corrigidos pelo INPC, em reais do último ano completo disponível.
 - A tabela 6449 termina em 2021. A série da tabela 9418 começa em 2022; a mudança de nível de 2021 para 2022 reflete uma quebra metodológica, não crescimento anual comparável.
 - O exportador inclui a identificação da tabela, rótulos sobre o escopo formal e um aviso visual da quebra. Ele não liga os segmentos da série através de 2022 na linha temporal.
-- Medidas por população usam a população municipal disponível. Quando falta um ano inteiro entre dois anos publicados, o exportador estima a população pela média geométrica dos vizinhos. A estimativa de 2023 é identificada no mapa e nos atributos. Ausências restantes são preservadas.
-- data/cempre_municipality_dza.rds é uma projeção municipal da base central no esquema legado de seis colunas. O script data-raw/cempre_municipality.R a atualiza após a execução do construtor central. É lida por apps/app_map_dz_munic_cempre.R, data-raw/dz_munic.R e data-raw/map_dz_munic_prodes_data.R. Esses consumidores ainda precisam considerar a quebra de série ao incorporar os novos anos.
+- Medidas por população usam a população municipal disponível. A população de 2023 está ausente na base de estimativas anuais e a medida por habitante fica sem dado nesse ano. O exportador preserva as ausências.
 
 ## Pendências
 
-- Migrar os consumidores antigos antes de descontinuar a base cempre_municipality_dza.rds.
 - A atualização do pacote datazoom.amazonia e do manifest é necessária quando o IBGE publicar novos anos ou alterar o roteamento das tabelas.

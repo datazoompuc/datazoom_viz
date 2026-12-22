@@ -265,32 +265,6 @@ checar_base(inpc, periodos)
 # 3. COMPARAÇÃO COM A BASE SALVA E GRAVAÇÃO
 # ================================================================
 
-salvar_rds_atomico <- function(objeto, caminho) {
-  pasta <- dirname(caminho)
-  temporario <- tempfile(pattern = ".inpc-stage-", tmpdir = pasta)
-  backup <- tempfile(pattern = ".inpc-backup-", tmpdir = pasta)
-  on.exit(if (file.exists(temporario)) unlink(temporario), add = TRUE)
-  saveRDS(objeto, temporario)
-  if (!file.exists(caminho)) {
-    if (!file.rename(temporario, caminho)) {
-      stop("Não foi possível instalar a nova base em ", caminho, call. = FALSE)
-    }
-    return(invisible(caminho))
-  }
-  if (!file.rename(caminho, backup)) {
-    stop("Não foi possível guardar a base anterior; nada foi substituído.",
-         call. = FALSE)
-  }
-  if (!file.rename(temporario, caminho)) {
-    restaurou <- file.rename(backup, caminho)
-    stop(if (restaurou) "Falha ao instalar a nova base; a anterior foi restaurada."
-         else paste("Falha ao instalar a nova base. Backup preservado em", backup),
-         call. = FALSE)
-  }
-  unlink(backup)
-  invisible(caminho)
-}
-
 base_salva <- if (file.exists(arquivo_saida)) readRDS(arquivo_saida) else NULL
 comparacao <- comparar_com_salva(inpc, base_salva)
 message("INPC - ", comparacao$resumo)
@@ -305,7 +279,8 @@ if (comparacao$perdeu_meses && !forcar_atualizacao) {
 if (comparacao$iguais && !forcar_atualizacao) {
   message("Nenhum mês novo: ", arquivo_saida, " continua atualizado.")
 } else {
-  salvar_rds_atomico(inpc, arquivo_saida)
+  checar_base(inpc, periodos)
+  saveRDS(inpc, arquivo_saida)
   message("Base salva em ", arquivo_saida, ": ", nrow(inpc), " meses, de ",
           mes_legivel(periodo_de(inpc$ano[1], inpc$mes[1])), " a ",
           mes_legivel(ultimo), ".")

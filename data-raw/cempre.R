@@ -362,26 +362,6 @@ checar_base <- function(base, anos, codigos_municipais) {
   invisible(TRUE)
 }
 
-gravar_com_rollback <- function(base, anos, codigos_municipais) {
-  temporario <- tempfile(pattern = ".cempre-", tmpdir = "data", fileext = ".rds")
-  backup <- tempfile(pattern = ".cempre-backup-", tmpdir = "data", fileext = ".rds")
-  on.exit(if (file.exists(temporario)) unlink(temporario), add = TRUE)
-  saveRDS(base, temporario)
-  validada <- readRDS(temporario)
-  checar_base(validada, anos, codigos_municipais)
-  if (file.exists(arquivo_saida) && !file.rename(arquivo_saida, backup)) {
-    stop("Não consegui guardar a base anterior; o arquivo de produção foi preservado.",
-         call. = FALSE)
-  }
-  if (!file.rename(temporario, arquivo_saida)) {
-    restaurou <- !file.exists(backup) || file.rename(backup, arquivo_saida)
-    stop(if (restaurou) "Não consegui instalar a base nova; a anterior foi restaurada."
-         else paste("Falha ao instalar a base; backup preservado em", backup),
-         call. = FALSE)
-  }
-  if (file.exists(backup)) unlink(backup)
-}
-
 source("data-raw/cempre_simbologia.R", local = TRUE)
 conferir_zeros <- function(base) {
   resultado <- reconciliar_zeros_cempre(base, function(tabela, ano, ufs) {
@@ -479,7 +459,8 @@ if (comparacao$iguais && !forcar_atualizacao) {
   message("Valores NA por indicador: ", paste(names(nas), nas, sep = "=", collapse = "; "))
   message("Valores zero por indicador: ", paste(names(zeros), zeros, sep = "=", collapse = "; "))
 
-  gravar_com_rollback(base, anos, codigos_municipais)
+  checar_base(base, anos, codigos_municipais)
+  saveRDS(base, arquivo_saida)
   message("Base salva em ", arquivo_saida, ": ", nrow(base), " linhas, ",
           dplyr::n_distinct(municipios$cod_ibge), " municípios, anos ",
           faixa_de_anos(anos), ".")
@@ -491,10 +472,7 @@ if (!zeros_conferidos) {
   reconciliada <- conferir_zeros(base_atual)
   if (reconciliada$corrigidos > 0L) {
     codigos <- sort(unique(base_atual$cod_ibge[base_atual$nivel == "municipio"]))
-    gravar_com_rollback(reconciliada$base, anos, codigos)
+    checar_base(reconciliada$base, anos, codigos)
+    saveRDS(reconciliada$base, arquivo_saida)
   }
 }
-
-# Ao executar o construtor central, atualizar também a projeção legada.
-source("data-raw/cempre_municipality.R", local = TRUE)
-

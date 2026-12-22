@@ -27,7 +27,7 @@ documentação diferentes, e quase tudo neste arquivo fala só do primeiro.
 
 | | **Shiny** (`apps/`, `scripts/`) | **JavaScript** (`web/`) |
 |---|---|---|
-| o que é | 53 apps em R, um processo por app | páginas estáticas, sem build e sem servidor |
+| o que é | 52 apps em R, um processo por app | páginas estáticas, sem build e sem servidor |
 | onde roda | shinyapps.io, via `deploy_shiny_script()` | GitHub Pages, via `deploy-pages.yml` |
 | de onde vêm os dados | o app lê o `.rds` de `data/` em tempo de execução | um script de `web/_export/` **pré-exporta** JSON/GeoJSON a partir da base de `data/` |
 | documentação | esta skill, `tutorial_novo_ui.md`, `troubleshooting.md` | `web/_export/*.md` (ver abaixo) |
@@ -35,7 +35,7 @@ documentação diferentes, e quase tudo neste arquivo fala só do primeiro.
 
 **A migração para JS está em andamento, um app por vez.** Hoje existem dois:
 `web/comex_exp_municipio/` e `web/map_dz_munic_cempre/`. Os oito apps Shiny de
-COMEX que o primeiro substituiu foram apagados em nov/2026; a base de COMEX em
+COMEX foram apagados em nov/2026, assim como o Shiny do CEMPRE. A base de COMEX em
 `data/` continua, porque é dela que o export sai.
 
 **Se a tarefa é num app de `web/`, esta skill não basta.** Leia, em ordem:
@@ -282,7 +282,7 @@ Ao criar um novo workflow de checagem, seguir o mesmo padrão:
 **Regra ativa:** Apps com sufixo `_en` são a abordagem **antiga** e devem ser eliminados.
 
 **Estado atual**, do `config/app_manifest.csv` em 08/12/2026, e **é dele que a
-contagem sai, nunca de uma lista escrita à mão aqui**: de 53 apps, 19 estão em
+contagem sai, nunca de uma lista escrita à mão aqui**: de 52 apps, 18 estão em
 `both` (lang toggle pronto), 18 em `pt` e 16 em `en`, ou seja, ainda existem 16
 arquivos `app_*_en.R` no disco, um par para cada app em `pt`.
 
@@ -336,7 +336,7 @@ Nunca atualizar o site sem antes confirmar que o lang toggle está deployado e f
   `web/comex_exp_municipio/`. A base `data/comex_exp_munic_base.rds` continua,
   porque é dela que o export sai
 - **RAIS** — mercado formal de trabalho, anual (Ministério do Trabalho)
-- **CEMPRE** — empresas formais (IBGE), 2006–2019
+- **CEMPRE** — empresas formais (IBGE), 2006–2024, com quebra de série em 2022; mapa em `web/map_dz_munic_cempre/`
 - **PPM** — pecuária municipal, anual, desde 1974
 - **SIGMINE** — mineração legal (ANM), municipal e estadual
 - **ANEEL** — energia elétrica (geração distribuída), estadual

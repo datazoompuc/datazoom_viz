@@ -1,4 +1,4 @@
-// Data Zoom Amazônia — app_map_dz_munic_cempre, JS/Leaflet PoC
+// Data Zoom Amazônia — mapa CEMPRE, JS/Leaflet
 //
 // Static rebuild of the Shiny app: data is pre-exported by
 // web/_export/export_cempre_mapa.R (which reuses the same join
@@ -9,7 +9,7 @@
 (function () {
   "use strict";
 
-  // ---- i18n strings (mirrors param$i18n in apps/app_map_dz_munic_cempre.R) ----
+  // ---- Textos em português e inglês ----
 
   const I18N = {
     pt: {
@@ -52,8 +52,7 @@
       dumbbell_quebra: (ano) => `Os dois anos estão de lados diferentes da mudança metodológica do IBGE em ${ano}: a diferença mistura essa mudança com a variação real.`,
       nota_quebra: (ano) => `Mudança metodológica do IBGE a partir de ${ano}: não comparar com os anos anteriores.`,
       unidade_mil: (u) => `${u} mil`,
-      medida_hint_sem_pop: (ano) => `O IBGE não publicou população de ${ano}: o mapa fica sem dado neste ano.`,
-      medida_hint_pop_interpolada: (ano) => `População de ${ano} estimada pela média geométrica de ${ano - 1} e ${ano + 1}. A medida por habitante usa essa estimativa.`,
+      medida_hint_sem_pop: (ano) => `Sem população municipal comparável na base para ${ano}: o mapa fica sem dado neste ano.`,
       medida_hint_sem_pib: (ano) => `O PIB municipal de ${ano} ainda não foi publicado pelo IBGE: o mapa fica sem dado neste ano.`,
       fonte: "Fonte: IBGE, CEMPRE",
       btn_lang: "English"
@@ -98,8 +97,7 @@
       dumbbell_quebra: (ano) => `The two years fall on different sides of IBGE's methodological change in ${ano}: the difference mixes that change with real variation.`,
       nota_quebra: (ano) => `IBGE methodological change from ${ano}: do not compare with earlier years.`,
       unidade_mil: (u) => `${u} thousand`,
-      medida_hint_sem_pop: (ano) => `IBGE published no population for ${ano}: the map has no data this year.`,
-      medida_hint_pop_interpolada: (ano) => `Population for ${ano} is estimated using the geometric mean of ${ano - 1} and ${ano + 1}. The population-based measure uses this estimate.`,
+      medida_hint_sem_pop: (ano) => `No comparable municipal population in the dataset for ${ano}: the map has no data this year.`,
       medida_hint_sem_pib: (ano) => `IBGE has not yet published municipal GDP for ${ano}: the map has no data this year.`,
       fonte: "Source: IBGE, CEMPRE",
       btn_lang: "Português"
@@ -286,10 +284,9 @@
   // PIB municipal de 2024, que o IBGE ainda nao publicou) deixa o mapa inteiro
   // sem dado naquela medida, e o app avisa por que (ver avisoMedida).
   function computeAnosComDenominador(rows) {
-    const anos = { hab: new Set(), pib: new Set(), habInterpolado: new Set() };
+    const anos = { hab: new Set(), pib: new Set() };
     for (const row of rows) {
       if (row.populacao) anos.hab.add(row.ano);
-      if (row.populacao_interpolada) anos.habInterpolado.add(row.ano);
       if (row.pib) anos.pib.add(row.ano);
     }
     return anos;
@@ -625,8 +622,6 @@
     let texto = "";
     if (state.medida === "hab" && !anosComDenominador.hab.has(state.year)) {
       texto = t.medida_hint_sem_pop(state.year);
-    } else if (state.medida === "hab" && anosComDenominador.habInterpolado.has(state.year)) {
-      texto = t.medida_hint_pop_interpolada(state.year);
     } else if (state.medida === "pib" && !anosComDenominador.pib.has(state.year)) {
       texto = t.medida_hint_sem_pib(state.year);
     } else if (!medidaVale(state.x, "pib")) {

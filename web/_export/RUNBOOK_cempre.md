@@ -23,7 +23,7 @@ Execute todos os comandos da raiz do repositório.
 
 O script lê os anos de available_time no manifest, sem presumir que sejam contínuos. Consulta os totais estaduais de cada ano e compara linha a linha com a base salva. Se não houver diferença estadual, evita baixar novamente toda a base municipal. Revisões municipais que preservem os totais estaduais exigem forcar_atualizacao <- TRUE. As células ausentes passam pela conferência de símbolos do SIDRA.
 
-As consultas têm até três tentativas em falhas de conexão. Os resultados ficam em cache temporário durante a sessão e passam por validações antes de serem reutilizados. O script preserva NA e zeros, verifica os totais municipais contra os estaduais e não substitui data/cempre.rds se alguma conferência falhar. Também pode construir a base do zero.
+As consultas têm até três tentativas em falhas de conexão. Os resultados ficam em cache temporário durante a sessão e passam por validações antes de serem reutilizados. O script preserva NA e zeros, verifica os totais municipais contra os estaduais e interrompe a gravação se alguma conferência falhar. Também pode construir a base do zero.
 
 A base data/cempre.rds contém linhas de estado e município, indicadores e o código da tabela SIDRA. A coluna tabela identifica a quebra de 2022. A base data/inpc.rds contém os números-índice mensais usados para corrigir salários.
 
@@ -48,11 +48,11 @@ Outras entradas do exportador:
 | global/legal_amazon_boundary.rds | Contorno da Amazônia Legal |
 | datazoom.amazonia::municipalities | Nomes, UFs e recorte geográfico |
 
-Escreve em web/map_dz_munic_cempre/data/: attributes.json, dictionary.json, municipalities.geojson, states_boundary.geojson e legal_amazon_boundary.geojson. O JavaScript lê os atributos e a geometria, sem acessar o RDS. A coluna populacao_interpolada identifica estimativas.
+Escreve em web/map_dz_munic_cempre/data/: attributes.json, dictionary.json, municipalities.geojson, states_boundary.geojson e legal_amazon_boundary.geojson. O JavaScript lê os atributos e a geometria, sem acessar o RDS.
 
-Na versão atual das fontes não há população municipal para 2023 nem PIB municipal para 2024. O exportador estima a população de 2023 pela média geométrica de 2022 e 2024. O app identifica a estimativa na medida por habitante. O PIB de 2024 e as demais ausências permanecem ausentes. A base original de população não é alterada e NA não é convertido em zero.
+Na versão atual das fontes não há população municipal para 2023 nem PIB municipal para 2024. A medida por habitante fica sem dado em 2023 e o app informa a ausência na base. O PIB de 2024 e as demais ausências permanecem ausentes. A base original de população não é alterada e NA não é convertido em zero.
 
-Os arquivos são preparados e validados antes de substituir a pasta de produção. A área temporária e o backup ficam fora de web/, para não serem incluídos no site se uma execução for interrompida.
+Os arquivos são gravados diretamente na pasta do mapa após a validação dos objetos em memória. A exportação confere os arquivos gravados. Em caso de falha durante a escrita, execute novamente antes de publicar.
 
 ### A paleta não é regerada aqui
 
@@ -106,6 +106,5 @@ Para acompanhar a publicação, abra Actions e procure Deploy web apps to GitHub
 | global/munic_shapefile.rds | municipalities.geojson |
 | global/states_boundary.rds | states_boundary.geojson |
 | global/legal_amazon_boundary.rds | legal_amazon_boundary.geojson |
-| data/cempre_municipality_dza.rds | Projeção da base central para consumidores legados; não alimenta o mapa web |
 
-A geometria é reexportada junto com os atributos, embora quase não mude. A área temporária e o backup são criados na raiz do repositório, fora de web/, e limpos ao final da execução.
+A geometria é reexportada junto com os atributos, embora quase não mude.

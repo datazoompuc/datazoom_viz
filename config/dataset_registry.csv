@@ -3,7 +3,6 @@ abya_yala_terras_indigenas,data/abya_yala_terras_indigenas.rds,data-raw/abya_yal
 aneel_geracao_distribuida,data/aneel_geracao_distribuida.rds,data-raw/aneel_geracao_distribuida.R,load_aneel(),datazoom.amazonia,
 aneel_siga_geracao_distribuida,data/aneel_siga_geracao_distribuida.rds,data-raw/aneel_siga.R,load_aneel(),datazoom.amazonia,
 cempre,data/cempre.rds,data-raw/cempre.R,load_cempre(),datazoom.amazonia,
-cempre_municipality_dza,data/cempre_municipality_dza.rds,data-raw/cempre_municipality.R,gerar_cempre_legado(),,"Projeção de data/cempre.rds; consumidores: apps/app_map_dz_munic_cempre.R, data-raw/dz_munic.R, data-raw/map_dz_munic_prodes_data.R"
 censoagro_mapbiomas_gado,data/censoagro_mapbiomas_gado.rds,data-raw/censoagro_mapbiomas_gado.R,load_censoagro(),datazoom.amazonia,
 dz_munic,data/dz_munic.rds,data-raw/dz_munic_saude.R;data-raw/dz_munic.R;data-raw/map_dz_munic_prodes_data.R;data-raw/map_dz_munic.R;data-raw/saude_municipality.R,load_prodes(),datazoom.amazonia,MULTIPLE_MATCHES
 dz_munic_ppm_mapbiomas,data/dz_munic_ppm_mapbiomas.rds,data-raw/dz_munic_ppm_mapbiomas.R,load_mapbiomas(),datazoom.amazonia,
